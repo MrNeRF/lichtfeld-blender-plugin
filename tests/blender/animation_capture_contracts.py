@@ -134,8 +134,8 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         capture_cameras.objects.link(bpy.data.objects[name])
     settings.camera_collection = capture_cameras
     settings.capture_region_object = empty
-    settings.dataset_mode = "ANIMATION"
-    settings.animation_train = not export_sequence
+    settings.dataset_mode = "EXPORT" if export_sequence else "CAPTURE"
+    settings.capture_timing = "RANGE"
     settings.animation_step = 2
     expect_live = "--expect-live-preview" in sys.argv
     settings.iterations = 1800 if expect_live else 16

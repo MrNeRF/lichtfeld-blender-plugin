@@ -13,7 +13,18 @@ TRAINING_PHASES={'training','paused'}
 TERMINAL={'completed','stopped','failed'}
 
 def capture_only(settings):
- return settings.dataset_mode == "EXPORT" or settings.dataset_mode == "ANIMATION" and not settings.animation_train
+ return settings.dataset_mode == "EXPORT"
+
+
+def capture_sequence(settings):
+ return settings.dataset_mode in {"CAPTURE", "EXPORT"} and settings.capture_timing == "RANGE"
+
+
+def restore_capture_timing(settings):
+ # RNA stores the explicit numeric value of the old Task enum.
+ if settings.get("dataset_mode") == 3:
+  settings.dataset_mode = "CAPTURE" if settings.get("animation_train", True) else "EXPORT"
+  settings.capture_timing = "RANGE"
 
 
 def phase(value): return str(value or '').replace('_',' ').lower()

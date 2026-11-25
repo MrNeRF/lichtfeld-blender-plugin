@@ -33,7 +33,7 @@ bpy.ops.wm.save_as_mainfile(filepath=str(area/'source.blend'))
 
 # Existing saved files stored CAPTURE=0 and REUSE=1. Adding EXPORT preserves both.
 items = s.bl_rna.properties['dataset_mode'].enum_items
-assert {item.identifier: item.value for item in items} == {'CAPTURE':0, 'REUSE':1, 'EXPORT':2, 'ANIMATION':3}
+assert {item.identifier: item.value for item in items} == {'CAPTURE':0, 'REUSE':1, 'EXPORT':2}
 
 class Layout:
     def __init__(self, records=None, parent=None):
@@ -81,9 +81,9 @@ for task, action in [('CAPTURE','lichtfeld.start_training'), ('EXPORT','lichtfel
         assert 'depth_loss_weight' not in fields and 'normal_loss_weight' not in fields
         assert all(call.kwargs.get('capture_only') is True for call in cached.call_args_list)
 
-s.dataset_mode = 'ANIMATION'
+s.capture_timing = 'RANGE'
 for train, expected in ((True, 'lichtfeld.start_training'), (False, 'lichtfeld.export_dataset')):
-    s.animation_train = train
+    s.dataset_mode = "CAPTURE" if train else "EXPORT"
     layout = Layout()
     with patch.object(ext.preflight, 'cached', return_value=ready), \
          patch.object(ext.preflight, 'environment', return_value={'backend':True}):
@@ -91,9 +91,13 @@ for train, expected in ((True, 'lichtfeld.start_training'), (False, 'lichtfeld.e
     actions = [entry[1] for entry in layout.records if entry[0] == 'operator'
                and entry[1] in {'lichtfeld.start_training', 'lichtfeld.export_dataset'}]
     assert actions == [expected], actions
-    assert ('prop', 'animation_train') in layout.records
+    assert ('prop', 'capture_timing') in layout.records
+    assert ('prop', 'animation_range') in layout.records
     assert (('prop', 'iterations') in layout.records) == train
-    assert ('prop', 'preview_mode') not in layout.records
+    assert (('prop', 'animation_live_preview') in layout.records) == train
+    assert (('prop', 'preview_mode') in layout.records) == train
+
+s.capture_timing = 'SINGLE'
 
 # Backend configuration does not hide Task or the dataset-only path.
 s.dataset_mode = 'CAPTURE'
@@ -117,8 +121,8 @@ for checking, errors in [(True,['Checking source and cameras…']), (False,[]),
     value = {**ready, 'checking':checking, 'errors':errors}
     with patch.object(ext.preflight, 'cached', return_value=value), patch.object(ext.preflight, 'issues', return_value=errors):
         ext.draw_training(SimpleNamespace(layout=layout), context)
-    orders.append(layout.records)
-assert all(order == orders[0] for order in orders)
+    orders.append([entry for entry in layout.records if entry[0] != 'label' and entry != ('prop', 'validation_details')])
+assert all(order == orders[0] for order in orders), [set(order).symmetric_difference(orders[0]) for order in orders]
 
 def collect(capture_only):
     work = ext.preflight.collect(bpy.context, capture_only=capture_only)
@@ -230,3 +234,32 @@ with patch.object(ext.ui_runtime, 'peek', return_value=binding), \
 print('CAPTURE_TASK_ACTIONS_VALIDATION_EXPORT_REUSE_PASS', flush=True)
 s.job_directory = ''
 ext.ui_runtime.clear()
+
+# Load saved values in the exact representation used by the previous Task enum.
+legacy_file = area / 'legacy-animation.blend'
+for name, train in (('Legacy Capture', None), ('Legacy Export', False)):
+    legacy = bpy.data.scenes.new(name).lichtfeld_training
+    legacy['dataset_mode'] = 3
+    if train is not None:
+        legacy['animation_train'] = train
+    legacy.animation_range = 'CUSTOM'
+    legacy.animation_start, legacy.animation_end, legacy.animation_step = -2, 12, 3
+bpy.ops.wm.save_as_mainfile(filepath=str(legacy_file))
+bpy.ops.wm.open_mainfile(filepath=str(legacy_file))
+for name, task in (('Legacy Capture', 'CAPTURE'), ('Legacy Export', 'EXPORT')):
+    legacy = bpy.data.scenes[name].lichtfeld_training
+    assert legacy.dataset_mode == task and legacy.capture_timing == 'RANGE'
+    assert (legacy.animation_range, legacy.animation_start, legacy.animation_end, legacy.animation_step) == (
+        'CUSTOM', -2, 12, 3)
+assert bpy.context.scene.lichtfeld_training.capture_timing == 'SINGLE'
+print('LEGACY_ANIMATION_FILE_MIGRATION_PASS', flush=True)
+
+# Appending a scene must migrate its settings even without a file-load event.
+bpy.ops.wm.open_mainfile(filepath=str(area / 'source.blend'))
+with bpy.data.libraries.load(str(legacy_file), link=False) as (source, target):
+    assert 'Legacy Export' in source.scenes
+    target.scenes = ['Legacy Export']
+appended = target.scenes[0].lichtfeld_training
+assert appended.dataset_mode == 'EXPORT' and appended.capture_timing == 'RANGE'
+assert appended.animation_step == 3
+print('LEGACY_ANIMATION_APPEND_MIGRATION_PASS', flush=True)

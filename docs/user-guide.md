@@ -20,21 +20,21 @@ Save the source `.blend` before capture. Blender creates an isolated saved copy 
 2. In **Capture**, choose what to render. In **Cameras**, pick a camera collection or create a rig around your subject.
 3. Use **Check framing** to inspect a few cameras. Save the scene, then choose **Capture and start training**.
 
-## Train an animation
+## Capture an animation
 
-Choose **Train animation** in **Capture / Train**. Use **Scene range** or choose **Custom range** to set **Start** and **End** independently. Set **Frame step** in **Capture**. The panel shows the number of frames, cameras and images before you start. A step of 2 samples every other frame, starting at **Start**. Choose cameras that cover the subject throughout the range, then save the scene and choose **Capture and train animation**.
+In **Capture / Train**, choose **Capture and train** or **Generate dataset only**. Open **Capture** and set **Frames** to **Frame range**. **Single frame** uses the current timeline frame. Use **Scene range** or choose **Custom range** to set **Start** and **End** independently. Set **Frame step** in **Capture**. The panel shows the number of frames, cameras and images before you start. A step of 2 samples every other frame, starting at **Start**. Choose cameras that cover the subject throughout the range, then save the scene and start capture. The action shows how many frames it will capture.
 
 Blender creates one calibrated dataset per sampled frame from the saved scene. The panel shows the current frame and how many of its camera views have rendered. **Stop capture** preserves each completed dataset. **Resume capture** uses the frozen scene for the remaining frames.
 
 LichtFeld Studio trains the datasets as a batch. The panel shows the current frame and, when available, its training steps. **Show live splat** in **Live preview** displays snapshots of the model as that frame trains. Use **Show source** to inspect the original scene. **Stop training** asks Studio to stop and report finished frames. **Retry unfinished frames** reuses the datasets and any confirmed PLYs. When the job finishes, **Open splat sequence** opens the PLY files and `sequence.json`, which maps each file to its Blender frame and time. Check framing and Render test operate on the current frame. A Capture region is frozen when the job starts, so position it to contain the subject throughout the range.
 
-For an image dataset sequence, turn off **Train after capture** and choose the export folder. Blender exports one reusable dataset per sampled frame and writes `sequence.json` with the frame and time mapping. This mode works without a configured LichtFeld Studio executable.
+For an image dataset sequence, choose **Generate dataset only** and select the export folder. Blender exports one reusable dataset per sampled frame and writes `sequence.json` with the frame and time mapping. This mode works without a configured LichtFeld Studio executable.
 
 When the job finishes, choose **Preview animation** and scrub the Blender timeline. The preview hides other geometry in the job's capture view layer. Use **Show source** and **Show splat** to compare them, and choose Material Preview to inspect the splat appearance. Each sample holds until the next, and the last holds through the configured end frame. The panel shows which sample is loading or visible. **Stop preview** or saving the scene restores source visibility and removes the temporary viewport object.
 
 ## Choose an operation
 
-Open the **Capture / Train** tab, then choose the **Task**: capture and train, generate a dataset only, train saved images, or train an animation. The secondary **Open job…** and **View trainer…** buttons below the setup open existing work without changing it; **Back to setup** returns to it. **Back to previous job** is available below Task when a previous job was retained. The header's gear button opens configuration, and its question mark opens the user guide.
+Open the **Capture / Train** tab, then choose the **Task**: capture and train, generate a dataset only, or train saved images. The secondary **Open job…** and **View trainer…** buttons below the setup open existing work without changing it; **Back to setup** returns to it. **Back to previous job** is available below Task when a previous job was retained. The header's gear button opens configuration, and its question mark opens the user guide.
 
 **Preset** applies image size, render samples, training budget and the desired rig camera count. Draft uses a 512 px long side, Balanced 1024 px and High 1536 px. Choose the aspect ratio under **Size presets**. **Scene settings** uses the current values. If you adjust a selected preset, its name is shown with **modified** until the values match again. Existing cameras change only when the rig is applied. Individual controls remain available. Task stays available when LichtFeld Studio is not configured, so you can still choose dataset-only capture.
 

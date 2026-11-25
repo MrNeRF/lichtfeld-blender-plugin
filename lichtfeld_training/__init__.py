@@ -289,9 +289,10 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     dataset_mode: EnumProperty(name="Task", items=[
         ("CAPTURE", "Capture and train", "Generate a dataset from this scene, then start training automatically", 'PLAY', 0),
         ("EXPORT", "Generate dataset only", "Choose a folder and generate images, calibrated cameras and optional maps; no trainer is needed", 'EXPORT', 2),
-        ("REUSE", "Train saved images", "Start a fresh model on an existing dataset without rendering cameras again", 'IMAGE_DATA', 1),
-        ("ANIMATION", "Train animation", "Train one splat for each sampled frame in the scene range", 'TIME', 3)])
-    animation_train: BoolProperty(name="Train after capture", default=True)
+        ("REUSE", "Train saved images", "Start a fresh model on an existing dataset without rendering cameras again", 'IMAGE_DATA', 1)])
+    capture_timing: EnumProperty(name="Frames", items=[
+        ("SINGLE", "Single frame", "Capture the current Blender frame"),
+        ("RANGE", "Frame range", "Capture a separate dataset for each sampled frame")])
     animation_range: EnumProperty(name="Range", items=[
         ("SCENE", "Scene range", "Use the scene's playback range"),
         ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
@@ -1472,7 +1473,7 @@ def capture_job(context, capture):
     job.update(capture_alpha=capture["capture_alpha"], export_mask_sidecars=settings.export_mask_sidecars)
     if region := capture.get("capture_region"):
         job["capture_region"] = region
-    if settings.dataset_mode == "ANIMATION":
+    if workflow.capture_sequence(settings):
         job["animation_live_preview"] = settings.animation_live_preview
     job.update(engine=render_settings['engine'], samples=render_settings['samples'],
                cycles_device=render_settings['device'],
@@ -1549,7 +1550,7 @@ class LF_OT_start(bpy.types.Operator):
             job_id = job["id"]
             if export_directory:
                 job.update(capture_only=True, export_parent=export_directory)
-            if settings.dataset_mode == 'ANIMATION':
+            if workflow.capture_sequence(settings):
                 from .animation_capture import capture_range, frame_plan
                 scene = context.scene
                 job["animation"] = frame_plan(root, *capture_range(scene, settings),
@@ -1845,8 +1846,7 @@ class LF_OT_new_capture(bpy.types.Operator):
         capture_only = settings.dataset_mode == "EXPORT" or bool(current and current.status.get("job", {}).get("capture_only"))
         ui_runtime.reset_for_new_training(context.scene)
         settings.mode = "NEW"
-        if settings.dataset_mode != "ANIMATION":
-            settings.dataset_mode = "EXPORT" if capture_only else "CAPTURE"
+        settings.dataset_mode = "EXPORT" if capture_only else "CAPTURE"
         return {"FINISHED"}
 
 
@@ -2408,7 +2408,7 @@ def draw_training_controls(setup, settings, wrapped):
     box = draw_disclosure(setup, "preview_advanced", "Live preview")
     if box is None:
         return
-    if settings.dataset_mode == "ANIMATION":
+    if workflow.capture_sequence(settings):
         box.prop(settings, "animation_live_preview")
         if not settings.animation_live_preview:
             return
@@ -2504,13 +2504,13 @@ def draw_capture_sources(box, context, settings):
     box.prop(settings, "capture_region_object")
     if not settings.capture_region_object:
         box.operator("lichtfeld.create_capture_region")
-    if settings.dataset_mode == 'ANIMATION':
+    box.prop(settings, "capture_timing")
+    if workflow.capture_sequence(settings):
         box.prop(settings, "animation_range")
         if settings.animation_range == 'CUSTOM':
             box.prop(settings, "animation_start")
             box.prop(settings, "animation_end")
         box.prop(settings, "animation_step")
-        box.prop(settings, "animation_train")
     else:
         box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
 
@@ -2797,21 +2797,20 @@ def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped, 
     if not bpy.data.filepath or bpy.data.is_dirty:
         setup.operator('wm.save_as_mainfile' if not bpy.data.filepath else 'wm.save_mainfile',
                        text='Save scene before capture', icon='FILE_TICK')
-    animation = settings.dataset_mode == 'ANIMATION' and scene is not None
-    if animation:
+    action_text = "Generate dataset…" if capture_only else "Capture and start training"
+    if workflow.capture_sequence(settings) and scene is not None:
         from .animation_capture import capture_range
         start, end, step = capture_range(scene, settings)
         frames = len(range(start, end + 1, step))
         cameras = ready.get("camera_count", 0)
-        wrapped(setup, f"{frames:,} frames / {cameras:,} cameras / {frames*cameras:,} images")
+        wrapped(setup, f"{cameras:,} cameras / {frames*cameras:,} images")
+        frame_label = f"{frames:,} {'frame' if frames == 1 else 'frames'}" if frames else "frame range"
+        action_text = f"Generate dataset for {frame_label}…" if capture_only else f"Capture and train {frame_label}"
     row = setup.row()
     row.enabled = not errors and not checking and not camera_issue
     row.scale_y = 1.4
     row.operator('lichtfeld.export_dataset' if capture_only else 'lichtfeld.start_training',
-                 text=("Export dataset sequence..." if animation and capture_only else
-                       "Generate dataset…" if capture_only else
-                       "Capture and train animation" if animation else "Capture and start training"),
-                 icon='EXPORT' if capture_only else 'PLAY')
+                 text=action_text, icon='EXPORT' if capture_only else 'PLAY')
 
 
 def draw_job_navigation(layout, settings):
@@ -3102,6 +3101,8 @@ def loaded(_):
     directory = preflight.connection_folder(preferences()) if source else None
     for scene in bpy.data.scenes:
         settings = scene.lichtfeld_training
+        if scene.library is None:
+            workflow.restore_capture_timing(settings)
         rig_edit.restore_legacy_distance(scene)
         settings.test_render_active = False
         settings.test_render_cancel = False
@@ -3128,9 +3129,19 @@ _CLASSES = (LichtFeldPanelState, LichtFeldPreferences, LichtFeldSourceRef, Licht
 ui_help.apply(_CLASSES)
 
 
-def restore_legacy_rigs():
+def restore_scene_settings():
     for scene in bpy.data.scenes:
+        if scene.library is None:
+            workflow.restore_capture_timing(scene.lichtfeld_training)
         rig_edit.restore_legacy_distance(scene)
+
+
+@persistent
+def restore_appended_scene_settings(context):
+    for item in context.import_items:
+        scene = item.id
+        if isinstance(scene, bpy.types.Scene) and scene.library is None:
+            workflow.restore_capture_timing(scene.lichtfeld_training)
 
 
 def register():
@@ -3139,7 +3150,7 @@ def register():
     bpy.types.WindowManager.lichtfeld_panels = PointerProperty(type=LichtFeldPanelState)
     bpy.types.Scene.lichtfeld_training = PointerProperty(type=LichtFeldSettings)
     bpy.types.Collection.lichtfeld_rig_reference = PointerProperty(type=LichtFeldRigReference)
-    bpy.app.timers.register(restore_legacy_rigs)
+    bpy.app.timers.register(restore_scene_settings)
     portal_ui.register()
     rig_path.register_station_overlay()
     bpy.types.IMAGE_HT_header.prepend(capture_preview.draw_test_viewer_header)
@@ -3150,13 +3161,14 @@ def register():
     bpy.app.handlers.save_pre.append(before_save)
     bpy.app.handlers.save_post.append(saved)
     bpy.app.handlers.load_post.append(loaded)
+    bpy.app.handlers.blend_import_post.append(restore_appended_scene_settings)
     bpy.app.handlers.load_pre.append(unloading)
     bpy.app.timers.register(poll_jobs, first_interval=1, persistent=True)
 
 
 def unregister():
-    if bpy.app.timers.is_registered(restore_legacy_rigs):
-        bpy.app.timers.unregister(restore_legacy_rigs)
+    if bpy.app.timers.is_registered(restore_scene_settings):
+        bpy.app.timers.unregister(restore_scene_settings)
     capture_preview.clear_test_viewers()
     bpy.types.IMAGE_HT_header.remove(capture_preview.draw_test_viewer_header)
     rig_path.unregister_station_overlay()
@@ -3185,6 +3197,8 @@ def unregister():
         bpy.app.handlers.save_post.remove(saved)
     if loaded in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(loaded)
+    if restore_appended_scene_settings in bpy.app.handlers.blend_import_post:
+        bpy.app.handlers.blend_import_post.remove(restore_appended_scene_settings)
     if unloading in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.remove(unloading)
     del bpy.types.WindowManager.lichtfeld_panels
