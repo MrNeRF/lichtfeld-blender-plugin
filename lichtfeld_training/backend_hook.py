@@ -21,6 +21,8 @@ from job_control import validate_command, claim_training_start, stop_requested
 
 
 def numerical_runtime(job):
+    if job.get("batch_preview"):
+        return ensure_numpy(lf)
     root = Path(job['root'])
     if not claim_training_start(root):
         raise InterruptedError('Stopped before training started')
@@ -47,6 +49,7 @@ def numerical_runtime(job):
 class TrainingBridge:
     def __init__(self, job):
         self.job = job
+        self.preview_only = bool(job.get("batch_preview"))
         self.root = Path(job["root"])
         self.session = SessionPublisher({"label": job.get("name", "Blender training"),
                                          "job_root": str(self.root), "job_id": job["id"],
@@ -91,7 +94,7 @@ class TrainingBridge:
         self.api_checked = False
         self.terminal_state = None
         self.capture_ms = 0.0
-        self.eval_steps = set(training_config(job)["optimization"]["eval_steps"])
+        self.eval_steps = set() if self.preview_only else set(training_config(job)["optimization"]["eval_steps"])
         self.hooks = lf.ScopedHandler()
         self.hooks.on_training_start(self.on_start)
         self.hooks.on_post_step(self.on_step)
@@ -281,14 +284,18 @@ class TrainingBridge:
             self.check_hook_api(hook)
             self.count = hook['num_gaussians']
             # Consume queued controls before the first potentially long step.
-            self.commands()
+            if not self.preview_only:
+                self.commands()
             self.publish('stopping' if self.stopped else 'training')
         except Exception as error:
             self.error = str(error)
             self.publish('failed')
-            lf.session().request_stop()
+            if not self.preview_only:
+                lf.session().request_stop()
 
     def on_step(self, hook):
+        if self.preview_only and self.error:
+            return
         try:
             self.check_hook_api(hook)
             self.iteration = hook["iteration"]
@@ -302,7 +309,7 @@ class TrainingBridge:
                 except Exception as error:
                     self.geometry_retry_at = time.monotonic() + 5
                     self.session.update(geometry_error=str(error))
-            if not self.supervision_checked:
+            if not self.preview_only and not self.supervision_checked:
                 self.supervision_checked = True
                 if self.job.get('use_depth_loss') and self.job.get('depth_loss_weight',2)>0:
                     dataset = Path(self.job.get('dataset_root',str(self.root/'dataset')))
@@ -326,11 +333,12 @@ class TrainingBridge:
                 self.publish("stopping" if self.stopped else "training")
             if time.monotonic() >= self.next_control_check:
                 self.cleanup_previews()
-                self.commands()
+                if not self.preview_only:
+                    self.commands()
                 self.next_control_check = time.monotonic() + 0.1
             # The stock trainer drains post-step callbacks before its next mutation.
             # Exact iteration matching is essential; never use the last unrelated row.
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.iteration in self.eval_steps else None
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.iteration in self.eval_steps else None
             if score:
                 self.finish_writer(wait=True)
                 if better({**score, "count": self.count},
@@ -361,7 +369,8 @@ class TrainingBridge:
         except Exception as error:
             self.error = str(error)
             self.publish("failed")
-            lf.session().request_stop()
+            if not self.preview_only:
+                lf.session().request_stop()
 
     def on_end(self, hook):
         try:
@@ -374,6 +383,9 @@ class TrainingBridge:
                 self.error = "Trainer failed; the last valid result is retained"
             self.finish_writer(wait=True)
             self.iteration = hook["iteration"]
+            if self.preview_only:
+                self.publish("failed" if self.error else "finalizing")
+                return
             score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.eval_steps else None
             model = lf.get_scene().training_model()
             if score and better({**score, "count": model.num_points},

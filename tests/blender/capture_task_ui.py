@@ -33,7 +33,7 @@ bpy.ops.wm.save_as_mainfile(filepath=str(area/'source.blend'))
 
 # Existing saved files stored CAPTURE=0 and REUSE=1. Adding EXPORT preserves both.
 items = s.bl_rna.properties['dataset_mode'].enum_items
-assert {item.identifier: item.value for item in items} == {'CAPTURE':0, 'REUSE':1, 'EXPORT':2}
+assert {item.identifier: item.value for item in items} == {'CAPTURE':0, 'REUSE':1, 'EXPORT':2, 'ANIMATION':3}
 
 class Layout:
     def __init__(self, records=None, parent=None):
@@ -80,6 +80,20 @@ for task, action in [('CAPTURE','lichtfeld.start_training'), ('EXPORT','lichtfel
         assert 'use_depth_loss' in fields and 'use_normal_loss' in fields
         assert 'depth_loss_weight' not in fields and 'normal_loss_weight' not in fields
         assert all(call.kwargs.get('capture_only') is True for call in cached.call_args_list)
+
+s.dataset_mode = 'ANIMATION'
+for train, expected in ((True, 'lichtfeld.start_training'), (False, 'lichtfeld.export_dataset')):
+    s.animation_train = train
+    layout = Layout()
+    with patch.object(ext.preflight, 'cached', return_value=ready), \
+         patch.object(ext.preflight, 'environment', return_value={'backend':True}):
+        ext.draw_training(SimpleNamespace(layout=layout), context)
+    actions = [entry[1] for entry in layout.records if entry[0] == 'operator'
+               and entry[1] in {'lichtfeld.start_training', 'lichtfeld.export_dataset'}]
+    assert actions == [expected], actions
+    assert ('prop', 'animation_train') in layout.records
+    assert (('prop', 'iterations') in layout.records) == train
+    assert ('prop', 'preview_mode') not in layout.records
 
 # Backend configuration does not hide Task or the dataset-only path.
 s.dataset_mode = 'CAPTURE'

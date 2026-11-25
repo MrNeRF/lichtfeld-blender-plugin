@@ -10,6 +10,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     external = bool(settings.attached_session)
     job_settings = status.get("job", {})
     capture_only = job_settings.get("capture_only", False)
+    animation = bool(job_settings.get("animation"))
     evaluation = job_settings.get("enable_eval", True)
     phase = workflow.phase(status.get("state", settings.status))
     capture = phase in workflow.CAPTURE_PHASES
@@ -24,8 +25,11 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     heading = ("Training continues · viewing only" if phase == 'controller lost' and status.get('backend_alive') else
                workflow.status_label(phase))
     job.label(text="Connected trainer · Read only" if external else
-                   "Dataset export" if capture_only else heading, icon="LINKED" if external else "RENDER_STILL")
-    if external or capture_only:
+                   "Dataset export" if capture_only and not animation else heading, icon="LINKED" if external else "RENDER_STILL")
+    completed_sequence = animation and phase == "completed" and status.get("sequence_frames")
+    if animation and status.get("message") and not completed_sequence:
+        wrapped(job, status["message"])
+    if external or (capture_only and not animation):
         job.label(text=workflow.status_label(phase))
     job_error = status.get('error') or (settings.detail if not status and phase == 'failed' else '')
     if job_error:
@@ -40,12 +44,28 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         total = int(status.get("iterations", status.get("job", {}).get("iterations", 0)))
         count = status.get("capture", {})
         if capture:
-            text = f"View {count.get('done', 0)} / {count.get('total', len(status.get('job', {}).get('cameras', [])))}"
+            done = count.get("done", 0)
+            view_total = count.get("total", len(job_settings.get("cameras", [])))
+            label = "Views rendered" if animation else "View"
+            text = f"{label} {done} / {view_total}"
         elif phase in workflow.STARTUP_PHASES or not total:
             text = 'Preparing…'
         else:
             text = f"Step {step:,} / {total:,}"
-        job.progress(factor=settings.progress, type="BAR", text=text)
+        if not animation or (phase in {"rendering", "finalizing capture"} and "capture_ordinal" in status):
+            job.progress(factor=settings.progress, type="BAR", text=text)
+        elif phase == "training animation":
+            step = status.get("animation_step", 0)
+            steps = status.get("animation_steps") or total
+            if steps:
+                job.progress(factor=min(1.0, step / steps), type="BAR", text=f"Step {step:,} / {steps:,}")
+            from . import animation_preview
+            playback = animation_preview.current(context.scene)
+            if playback and playback.object and not playback.error:
+                job.operator("lichtfeld.preview_animation",
+                             text="Show splat" if playback.show_source else "Show source").compare_source = True
+            elif status.get("animation_preview"):
+                wrapped(job, status.get("preview_error") or "Waiting for the first live preview…")
         if capture and not external:
             render = status.get('capture_render', {})
             requested = render.get('requested') or status.get('job', {}).get('render_settings')
@@ -61,11 +81,18 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             row.enabled = flags["pause"]
             row.operator(command, text="Resume" if settings.paused else "Pause", icon="PAUSE").action = "resume" if settings.paused else "pause"
             row.operator(command, text="Stop and save", icon="CANCEL").action = "stop"
-        elif not external and (capture or phase in workflow.STARTUP_PHASES):
+        elif not external and (capture or phase in workflow.STARTUP_PHASES or phase == 'training animation'):
             row = job.row()
             row.enabled = flags["stop"]
-            row.operator(command, text="Cancel capture" if capture else "Cancel startup", icon="CANCEL").action = "stop"
-    if not capture_only and (not capture or result or external):
+            text = "Cancel startup"
+            if phase == "training animation":
+                text = "Stop training"
+            elif animation and phase == "exporting dataset":
+                text = "Stop export"
+            elif capture:
+                text = "Stop capture" if animation else "Cancel capture"
+            row.operator(command, text=text, icon="CANCEL").action = "stop"
+    if not animation and not capture_only and (not capture or result or external):
         header, preview = layout.panel("lichtfeld_job_preview", default_closed=False)
         header.label(text="Preview")
         if preview is not None:
@@ -117,17 +144,49 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         row = layout.column(align=True)
         row.enabled = not busy
         row.scale_y = 1.2
-        if capture_only and status.get("export_directory"):
+        if capture_only and not animation and status.get("export_directory"):
             row.label(text="Dataset ready · training was not started", icon="CHECKMARK")
             row.operator("lichtfeld.open_job", text="Open dataset folder", icon="FILE_FOLDER").dataset = True
-        reuse = row.row()
-        reuse.enabled = status.get('dataset_ready', phase == 'completed' or bool(best))
-        reuse.operator("lichtfeld.use_dataset", text="Train these images" if capture_only else "Train again · same images", icon="FILE_REFRESH")
-        if flags["continue"]:
-            row.operator("lichtfeld.resume_job", text="Continue from checkpoint…", icon="RECOVER_LAST")
-        row.operator("lichtfeld.new_capture", text="Capture new images", icon="RENDER_STILL")
-        if status.get('dataset_ready') is False:
-            wrapped(layout, 'This job has no complete dataset. Capture again with the current setup.')
+        if animation:
+            from . import animation_preview
+
+            plan = job_settings["animation"]
+            if "animation_saved" in status:
+                saved, total = status["animation_saved"], status["animation_total"]
+                kind = "datasets" if capture_only else "splats"
+                count = f"{saved:,}" if phase == "completed" and saved == total else f"{saved:,} of {total:,}"
+                row.label(text=f"{count} {kind} · {plan['fps']:.3g} FPS")
+                if missing := status.get("animation_missing"):
+                    wrapped(row, "Missing frames: " + ", ".join(map(str, missing))
+                            + ("..." if total-saved > len(missing) else ""))
+            playback = animation_preview.current(context.scene)
+            if status.get("sequence_frames") and phase == "completed":
+                row.operator("lichtfeld.preview_animation",
+                             text=("Retry preview" if playback.error else "Stop preview") if playback else "Preview animation")
+                if playback:
+                    if playback.object and not playback.error:
+                        row.operator("lichtfeld.preview_animation",
+                                     text="Show splat" if playback.show_source else "Show source").compare_source = True
+                    if not playback.show_source:
+                        wrapped(row, playback.message())
+            if status.get("animation_retry") and phase in {"failed", "stopped"}:
+                row.operator("lichtfeld.retry_animation", icon="FILE_REFRESH",
+                             text="Resume capture" if status.get("capture_pending") else "Retry unfinished frames")
+            if status.get("export_directory"):
+                row.operator("lichtfeld.open_job", text="Open dataset sequence" if capture_only else "Open splat sequence",
+                             icon="FILE_FOLDER").dataset = True
+            else:
+                row.operator("lichtfeld.open_job", text="Open animation job folder", icon="FILE_FOLDER")
+            row.operator("lichtfeld.new_capture", text="Prepare a new capture", icon="RENDER_STILL")
+        else:
+            reuse = row.row()
+            reuse.enabled = status.get('dataset_ready', phase == 'completed' or bool(best))
+            reuse.operator("lichtfeld.use_dataset", text="Train these images" if capture_only else "Train again · same images", icon="FILE_REFRESH")
+            if flags["continue"]:
+                row.operator("lichtfeld.resume_job", text="Continue from checkpoint…", icon="RECOVER_LAST")
+            row.operator("lichtfeld.new_capture", text="Capture new images", icon="RENDER_STILL")
+            if status.get('dataset_ready') is False:
+                wrapped(layout, 'This job has no complete dataset. Capture again with the current setup.')
     details = draw_disclosure(layout, "job_details", "Details" if color_view else "Details and files")
     if details is not None:
         recorded = status.get('job', {})

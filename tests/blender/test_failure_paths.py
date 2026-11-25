@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Failure-path contracts; run with unittest discovery using Blender's Python."""
 import importlib
+import io
 import os
 from pathlib import Path
 import stat
@@ -26,6 +27,167 @@ package = types.ModuleType("failure_test_package")
 package.__path__ = [str(SOURCE)]
 sys.modules[package.__name__] = package
 reader = importlib.import_module(package.__name__ + ".session_reader")
+
+
+class AnimationBatchRecoveryTest(unittest.TestCase):
+    def test_retry_preserves_only_exports_bound_to_the_same_capture(self):
+        from animation_capture import frame_plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = frame_plan(root, 1, 3, 2, 24, 1)
+            config = root / "training.json"
+            core.atomic_json(config, {})
+            queue = []
+            for entry in plan["frames"]:
+                dataset = Path(entry["capture"]) / "dataset"
+                dataset.mkdir(parents=True)
+                core.atomic_json(dataset / "manifest.json", {"frame": entry["frame"]})
+
+            def run(args, **kwargs):
+                manifest = core.read_job_json(Path(args[args.index("--manifest") + 1]))
+                queue.append([job["name"] for job in manifest["jobs"]])
+                reports = []
+                for job in manifest["jobs"]:
+                    output = Path(job["output"])
+                    output.mkdir(parents=True)
+                    (output / "frame.ply").write_bytes(b"fixture")
+                    failed = len(queue) == 1 and job["name"] == "frame_000001"
+                    reports.append({"name": job["name"], "output_path": str(output),
+                                    "status": "FAILED" if failed else "SUCCESS", "exit_code": int(failed)})
+                core.atomic_json(Path(args[args.index("--summary") + 1]), {"jobs": reports})
+                code = int(len(queue) == 1)
+                order = queue[-1]
+                for i, name in enumerate(order, start=1):
+                    kwargs["stdout"].write(f"[Batch Job {i}/{len(order)}] Starting: {name}\n".encode())
+                    kwargs["stdout"].write(b"Training [=> ] 10% [00m:00s<00m:12s] 100/1000 | Loss: 0.04\r")
+                    kwargs["stdout"].write(b"Training [=> ] 20% [00m:01s<00m:11s] 200/1000 | Loss: 0.02\r")
+                kwargs["stdout"].flush()
+                return Mock(returncode=code, poll=Mock(side_effect=[None, code, code]))
+
+            with patch.object(supervisor.subprocess, "Popen", side_effect=run):
+                backend = str(root / "trainer")
+                progress = Mock()
+                first = supervisor.run_animation_batch(root, backend, plan, config, progress=progress)
+                progress.assert_called_once_with(3, 2, 2, 200, 1000, None)
+                self.assertEqual(set(first), {"frame_000000"})
+                second = supervisor.run_animation_batch(root, backend, plan, config)
+                self.assertEqual(queue[-1], ["frame_000001"])
+                self.assertEqual(first["frame_000000"], second["frame_000000"])
+
+                with self.assertRaisesRegex(ValueError, "settings changed"):
+                    supervisor.run_animation_batch(root, backend, frame_plan(root, 2, 4, 2, 24, 1), config)
+
+                Path(second["frame_000000"]["path"]).write_bytes(b"changed")
+                dataset = Path(plan["frames"][1]["capture"]) / "dataset"
+                core.atomic_json(dataset / "manifest.json", {"frame": 3, "recaptured": True})
+                third = supervisor.run_animation_batch(root, backend, plan, config)
+                self.assertEqual(queue[-1], ["frame_000000", "frame_000001"])
+                self.assertNotEqual(second["frame_000000"]["path"], third["frame_000000"]["path"])
+                self.assertNotEqual(second["frame_000001"]["path"], third["frame_000001"]["path"])
+
+
+    def test_stop_without_native_summary_keeps_confirmed_results(self):
+        from animation_capture import frame_plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = frame_plan(root, 1, 2, 1, 24, 1)
+            config = root / "training.json"
+            core.atomic_json(config, {})
+            for entry in plan["frames"]:
+                capture = Path(entry["capture"]) / "dataset"
+                capture.mkdir(parents=True)
+                core.atomic_json(capture / "manifest.json", {"frame": entry["frame"]})
+            manifest = Path(plan["frames"][0]["capture"]) / "dataset" / "manifest.json"
+            saved = Path(plan["frames"][0]["capture"]) / "output" / "earlier" / "frame.ply"
+            saved.parent.mkdir(parents=True)
+            saved.write_bytes(b"confirmed")
+            results = {"frame_000000": {"path": str(saved), "bytes": saved.stat().st_size,
+                       "sha256": core.digest(saved), "capture": {"sha256": core.digest(manifest),
+                       "generation": manifest.stat().st_mtime_ns}}}
+            index = root / "animation-results.json"
+            core.atomic_json(index, results)
+            process = Mock(poll=Mock(return_value=None))
+            with patch.object(supervisor.subprocess, "Popen", return_value=process), \
+                    patch.object(supervisor, "interrupt_batch", return_value=False):
+                with self.assertRaisesRegex(InterruptedError, "before Studio could confirm"):
+                    supervisor.run_animation_batch(root, str(root / "trainer"), plan, config,
+                                                   cancelled=Mock(side_effect=[False, True]))
+            process.terminate.assert_called_once()
+            self.assertEqual(core.read_json(index), results)
+            self.assertEqual(saved.read_bytes(), b"confirmed")
+
+
+    def test_animation_plan_rejects_unrepresentable_ranges_before_allocation(self):
+        from animation_capture import FRAME_MAX, FRAME_MIN, frame_plan
+
+        with self.assertRaisesRegex(ValueError, "Blender's frame limits"):
+            frame_plan(".", 1, FRAME_MAX + 1, 1, 24, 1)
+        with self.assertRaisesRegex(ValueError, "too large"):
+            frame_plan(".", FRAME_MIN, FRAME_MAX, 1, 24, 1)
+
+    def test_animation_export_recovers_empty_folder_and_missing_dataset(self):
+        import uuid
+        from animation_capture import frame_plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            area = Path(directory)
+            root, parent = area / "job", area / "exports"
+            root.mkdir()
+            parent.mkdir()
+            identifier = uuid.uuid4().hex
+            target = parent / ("lichtfeld-animation-" + identifier)
+            target.mkdir()  # Old worker stopped before writing its index.
+            plan = frame_plan(root, 1, 4, 2, 24, 1)
+            job = {"root": str(root), "id": identifier, "animation": plan, "export_parent": str(parent)}
+            published = []
+
+            def publish(capture, **_):
+                path = target / str(len(published))
+                published.append(capture["root"])
+                path.mkdir()
+                return path
+
+            def validate(path):
+                if path.name == "0":
+                    raise FileNotFoundError(path)
+                return None, None, path, {"frame": 3}
+
+            with patch.object(jobs, "export_captured_dataset", side_effect=publish), \
+                    patch.object(supervisor, "captured_dataset", side_effect=validate), \
+                    patch("sys.stderr", new_callable=io.StringIO) as log:
+                for _ in range(2):
+                    supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
+
+            self.assertIn("Re-exporting frame 1", log.getvalue())
+            self.assertIn("are retained", log.getvalue())
+            assert published == [entry["capture"] for entry in plan["frames"]] + [plan["frames"][0]["capture"]]
+            sequence = core.read_json(target / "sequence.json")
+            assert sequence["end"] == 4
+            assert [entry["dataset"] for entry in sequence["frames"]] == ["2", "1"]
+
+
+    def test_animation_retry_waits_for_previous_supervisor_to_release_lock(self):
+        from threading import Timer
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lock = root / "supervisor.lock"
+            lock.touch()
+            job = root / "job.json"
+            core.atomic_json(job, {"id": "test", "root": str(root), "capture_only": True,
+                                   "animation": {"frames": [{"frame": 1, "ordinal": 0}]}})
+            core.atomic_json(root / "state.json", {"job_id": "test", "state": "stopped", "animation_retry": True})
+            release = Timer(.15, lock.unlink)
+            release.start()
+            try:
+                with patch.object(supervisor, "supervise_animation") as resume:
+                    supervisor.supervise(job, retry_animation=True)
+                    resume.assert_called_once()
+            finally:
+                release.join()
+            self.assertFalse(lock.exists())
 
 
 def previous_job(directory):

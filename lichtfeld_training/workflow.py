@@ -12,6 +12,10 @@ STARTUP_PHASES={'validating backend','starting','preparing numerical runtime'}
 TRAINING_PHASES={'training','paused'}
 TERMINAL={'completed','stopped','failed'}
 
+def capture_only(settings):
+ return settings.dataset_mode == "EXPORT" or settings.dataset_mode == "ANIMATION" and not settings.animation_train
+
+
 def phase(value): return str(value or '').replace('_',' ').lower()
 
 def status_label(value):
@@ -28,7 +32,7 @@ def actions(state, external=False, result=False, best=False, checkpoint=False, b
  state=phase(state)
  return {
   'pause':not external and control and state in TRAINING_PHASES,
-  'stop':not external and control and state in CAPTURE_PHASES|STARTUP_PHASES|TRAINING_PHASES,
+  'stop':not external and control and state in CAPTURE_PHASES|STARTUP_PHASES|TRAINING_PHASES|{'training animation'},
   'previews':not external and control and state in TRAINING_PHASES,
   'import':not busy and not external and best,
   'compare':not busy and result,

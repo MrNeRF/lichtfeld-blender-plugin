@@ -8,6 +8,8 @@ from pathlib import Path
 import bpy
 from . import jobs,ui_runtime,training_options,capture_settings,capture_preview,scene_render
 from .visibility import is_hidden,object_steps
+from . import workflow
+from .animation_capture import capture_range, frame_numbers
 _cache={}
 _environment={}
 _pending={}
@@ -137,6 +139,8 @@ def signature(context):
    tuple(tuple(row) for row in region.matrix_world)) if region else None,
   tuple(row.collection.session_uid if row.collection else None for row in getattr(s,'capture_collections',())),
   context.scene.frame_current,
+  (*capture_range(context.scene,s),s.animation_train,
+   context.scene.render.fps, context.scene.render.fps_base) if s.dataset_mode == 'ANIMATION' else None,
   tuple(obj.as_pointer() for obj in capture_helpers(s)),
   bpy.data.filepath,bpy.data.is_dirty,_save_generation,capture_settings.signature(context.scene,s),scene_render.signature(context.scene),
   tuple(sorted(obj.as_pointer() for obj in selection_objects(context))) if s.scope=="SELECTION" else (),
@@ -222,6 +226,8 @@ def collect(context,capture_only=False,*,single_render=False):
   capture_format=capture_settings.format_for(context.scene,s)
   capture_settings.camera_for(s)
   render=scene_render.snapshot(context.scene)
+  if not single_render and s.dataset_mode == "ANIMATION":
+   frame_numbers(*capture_range(context.scene,s))
  except (ValueError,KeyError) as error:errors.append(str(error))
  for obj in object_steps(capture_objects(context)):
   if is_surface(obj, helpers):
@@ -349,7 +355,7 @@ def tick(context,prefs):
   if _work and _work[0]==cache_key(context):invalidate(context.scene)
   return True
  scene_render.tick(context.scene)
- environment(prefs,capture_only=s.dataset_mode=="EXPORT")
+ environment(prefs,capture_only=workflow.capture_only(s))
  key=cache_key(context)
  if _work and _work[0]!=key:
   _work[1].close();_work=None;_next=0

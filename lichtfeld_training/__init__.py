@@ -25,6 +25,7 @@ from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import draw_disclosure, draw_paragraph
 from .session_geometry import source_model_transform
+from .animation_capture import FRAME_MIN, FRAME_MAX
 from . import ui_runtime
 from . import rig_mesh_ui
 from . import jobs, preflight, workflow, rig_geometry, rig_path, rig_mesh, rig_edit, rig_analysis, training_options, preview_scene, capture_settings, capture_preview, scene_render, ui_help, portal_ui
@@ -288,7 +289,16 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     dataset_mode: EnumProperty(name="Task", items=[
         ("CAPTURE", "Capture and train", "Generate a dataset from this scene, then start training automatically", 'PLAY', 0),
         ("EXPORT", "Generate dataset only", "Choose a folder and generate images, calibrated cameras and optional maps; no trainer is needed", 'EXPORT', 2),
-        ("REUSE", "Train saved images", "Start a fresh model on an existing dataset without rendering cameras again", 'IMAGE_DATA', 1)])
+        ("REUSE", "Train saved images", "Start a fresh model on an existing dataset without rendering cameras again", 'IMAGE_DATA', 1),
+        ("ANIMATION", "Train animation", "Train one splat for each sampled frame in the scene range", 'TIME', 3)])
+    animation_train: BoolProperty(name="Train after capture", default=True)
+    animation_range: EnumProperty(name="Range", items=[
+        ("SCENE", "Scene range", "Use the scene's playback range"),
+        ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
+    animation_start: IntProperty(name="Start", default=1, min=FRAME_MIN, max=FRAME_MAX)
+    animation_end: IntProperty(name="End", default=250, min=FRAME_MIN, max=FRAME_MAX)
+    animation_step: IntProperty(name="Frame step", min=1, default=1,
+        description="Sample every N frames in the scene frame range")
     dataset_job_directory: StringProperty(name="Saved job folder", subtype="DIR_PATH")
     dataset_coverage: StringProperty(default="Framing not checked", options={"SKIP_SAVE"})
     dataset_summary: StringProperty(default="Choose a saved job or reuse the current job", options={"SKIP_SAVE"})
@@ -313,11 +323,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("SCENE", "Entire scene", "Capture the scene; place cameras for the areas you need")])
     source_objects: CollectionProperty(type=LichtFeldSourceRef)
     source_selection: StringProperty(default="", maxlen=262144, options={"HIDDEN"})
+    source_collection: PointerProperty(name="Source collection", type=bpy.types.Collection)
     capture_region_object: PointerProperty(
         name="Capture region", type=bpy.types.Object,
         description="Optional Cube or Sphere Empty that clips captured geometry to its volume",
         poll=lambda _settings, obj: obj.type == 'EMPTY' and obj.empty_display_type in {'CUBE', 'SPHERE'})
-    source_collection: PointerProperty(name="Source collection", type=bpy.types.Collection)
     camera_collection: PointerProperty(name="Capture cameras", type=bpy.types.Collection)
     capture_collections: CollectionProperty(type=LichtFeldCaptureCollection,
         description='Explicit camera collections for capture, independent of the rig being edited')
@@ -493,6 +503,9 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     preview_mode: EnumProperty(name="Preview updates", items=[
         ("LIVE", "Live (adaptive)", "Frequent full-quality updates within a 5% capture-time budget"),
         ("PERIODIC", "Periodic", "Use the configured minimum snapshot interval")])
+    animation_live_preview: BoolProperty(
+        name="Show live splat", default=True,
+        description="Display the splat being trained for the current animation frame")
     preview_seconds: FloatProperty(name="Update every", default=1, min=.1, max=600,
                                    subtype="TIME", description="Minimum seconds between previews; adapts to capture cost")
     full_preview: BoolProperty(name="Full quality previews", default=True,
@@ -1101,10 +1114,11 @@ def prepare_supervisor(job):
     atomic_json(root / "job.json", job)
 
 
-def spawn_supervisor(job):
+def spawn_supervisor(job, *, retry_animation=False):
     root = Path(job["root"])
-    with (root / "supervisor-console.log").open("wb") as log:
-        return subprocess.Popen([python_binary(), str(_ROOT / "supervisor.py"), str(root / "job.json")],
+    args = ["--retry-animation"] if retry_animation else []
+    with (root / "supervisor-console.log").open("ab" if retry_animation else "wb") as log:
+        return subprocess.Popen([python_binary(), str(_ROOT / "supervisor.py"), str(root / "job.json"), *args],
                          stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                          **process_options(detach=True))
 
@@ -1458,6 +1472,8 @@ def capture_job(context, capture):
     job.update(capture_alpha=capture["capture_alpha"], export_mask_sidecars=settings.export_mask_sidecars)
     if region := capture.get("capture_region"):
         job["capture_region"] = region
+    if settings.dataset_mode == "ANIMATION":
+        job["animation_live_preview"] = settings.animation_live_preview
     job.update(engine=render_settings['engine'], samples=render_settings['samples'],
                cycles_device=render_settings['device'],
                resolution=max(job['capture_format']['width'], job['capture_format']['height']))
@@ -1471,6 +1487,9 @@ class LF_OT_start(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
+        if workflow.capture_only(context.scene.lichtfeld_training):
+            cls.poll_message_set("Use the dataset export action for this task")
+            return False
         if context.scene.lichtfeld_training.dataset_mode == "REUSE":
             cls.poll_message_set("Use Train saved images from scratch for the selected dataset")
             return False
@@ -1530,6 +1549,11 @@ class LF_OT_start(bpy.types.Operator):
             job_id = job["id"]
             if export_directory:
                 job.update(capture_only=True, export_parent=export_directory)
+            if settings.dataset_mode == 'ANIMATION':
+                from .animation_capture import capture_range, frame_plan
+                scene = context.scene
+                job["animation"] = frame_plan(root, *capture_range(scene, settings),
+                                              scene.render.fps, scene.render.fps_base)
             if not bpy.app.background:
                 readiness = preflight.cached(context, prefs, capture_only=bool(export_directory), capture=capture)
                 if preflight.issues(readiness):
@@ -1541,7 +1565,10 @@ class LF_OT_start(bpy.types.Operator):
             ui_runtime.submit(lambda: launch_supervisor(job), failure=lambda error, scene=context.scene: ui_runtime.fail(scene, error))
             settings.running = True
             settings.status = "Preparing capture"
-            settings.detail = "Capture and export only; no trainer will be started" if export_directory else "LichtFeld runs without opening its window"
+            if job.get("animation"):
+                settings.detail = f'Preparing {len(job["animation"]["frames"])} frames'
+            else:
+                settings.detail = "Capture and export only; no trainer will be started" if export_directory else "LichtFeld runs without opening its window"
             settings.progress = 0
             print("LichtFeld: dataset-only capture started in the background" if export_directory else
                   "LichtFeld: capture and training started in the background", flush=True)
@@ -1818,7 +1845,8 @@ class LF_OT_new_capture(bpy.types.Operator):
         capture_only = settings.dataset_mode == "EXPORT" or bool(current and current.status.get("job", {}).get("capture_only"))
         ui_runtime.reset_for_new_training(context.scene)
         settings.mode = "NEW"
-        settings.dataset_mode = "EXPORT" if capture_only else "CAPTURE"
+        if settings.dataset_mode != "ANIMATION":
+            settings.dataset_mode = "EXPORT" if capture_only else "CAPTURE"
         return {"FINISHED"}
 
 
@@ -1888,6 +1916,87 @@ class LF_OT_restart(bpy.types.Operator):
             s.operation_busy = False
             s.dataset_summary = str(error)
             ui_runtime.report_notice("ERROR", error)
+        ui_runtime.submit(work, done, failed)
+        return {"FINISHED"}
+
+
+class LF_OT_preview_animation(bpy.types.Operator):
+    bl_idname = "lichtfeld.preview_animation"
+    bl_label = "Preview animation"
+    bl_description = "Show the saved splats in the viewport as the timeline changes"
+    compare_source: BoolProperty(options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, context):
+        from . import animation_preview
+
+        settings = context.scene.lichtfeld_training
+        binding = ui_runtime.peek(context.scene)
+        status = binding.status if binding else {}
+        return not settings.operation_busy and bool(
+            animation_preview.current(context.scene)
+            or status.get("state") == "completed" and status.get("sequence_frames"))
+
+    def execute(self, context):
+        from . import animation_preview
+
+        playback = animation_preview.current(context.scene)
+        if self.compare_source:
+            if not playback or playback.error:
+                return {"CANCELLED"}
+            playback.toggle_source()
+        else:
+            if playback and playback.live:
+                binding = ui_runtime.peek(context.scene)
+                if not binding or binding.status.get("state") != "completed":
+                    return {"CANCELLED"}
+                animation_preview.sync_live(context.scene, binding.status)
+            animation_preview.toggle(context.scene, context.scene.lichtfeld_training.job_directory)
+        return {"FINISHED"}
+
+
+class LF_OT_retry_animation(bpy.types.Operator):
+    bl_idname = "lichtfeld.retry_animation"
+    bl_label = "Retry unfinished frames"
+    bl_description = "Reuse the captured datasets and the splats already saved by the animation job"
+
+    @classmethod
+    def poll(cls, context):
+        settings = context.scene.lichtfeld_training
+        binding = ui_runtime.peek(context.scene)
+        status = binding.status if binding else {}
+        return bool(not settings.running and not settings.operation_busy and not settings.attached_session
+                    and status.get("animation_retry") and status.get("state") in {"failed", "stopped"})
+
+    def execute(self, context):
+        scene = context.scene
+        settings = scene.lichtfeld_training
+        root = Path(settings.job_directory).resolve()
+        settings.operation_busy = True
+
+        def work():
+            job = jobs.read_job(root / "job.json")
+            if Path(job["root"]).resolve() != root or not job.get("animation"):
+                raise ValueError("Choose the original animation job folder")
+            child = spawn_supervisor(job, retry_animation=True)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                state = read_json(root / "state.json", {})
+                if state.get("supervisor_pid") == child.pid:
+                    return state
+                if child.poll() is not None:
+                    break
+                time.sleep(.05)
+            raise ValueError("Could not start animation retry. See supervisor-console.log.")
+
+        def done(state):
+            settings.operation_busy = False
+            settings.running = state.get("state") not in workflow.TERMINAL
+
+        def failed(error):
+            settings.operation_busy = False
+            ui_runtime.report_notice("ERROR", error)
+
         ui_runtime.submit(work, done, failed)
         return {"FINISHED"}
 
@@ -2299,6 +2408,10 @@ def draw_training_controls(setup, settings, wrapped):
     box = draw_disclosure(setup, "preview_advanced", "Live preview")
     if box is None:
         return
+    if settings.dataset_mode == "ANIMATION":
+        box.prop(settings, "animation_live_preview")
+        if not settings.animation_live_preview:
+            return
     box.prop(settings, "preview_mode", text="Updates")
     if settings.preview_mode == "PERIODIC":
         box.prop(settings, "preview_seconds", text="Minimum interval (s)")
@@ -2391,7 +2504,15 @@ def draw_capture_sources(box, context, settings):
     box.prop(settings, "capture_region_object")
     if not settings.capture_region_object:
         box.operator("lichtfeld.create_capture_region")
-    box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
+    if settings.dataset_mode == 'ANIMATION':
+        box.prop(settings, "animation_range")
+        if settings.animation_range == 'CUSTOM':
+            box.prop(settings, "animation_start")
+            box.prop(settings, "animation_end")
+        box.prop(settings, "animation_step")
+        box.prop(settings, "animation_train")
+    else:
+        box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
 
 
 def draw_rig_actions(layout, settings, pending, *, edit=False):
@@ -2661,7 +2782,7 @@ def draw_capture_options(box, context, settings, capture_only, wrapped):
         row.prop(settings, "export_mask_sidecars")
 
 
-def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped):
+def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped, *, scene=None):
     checking = settings.operation_busy or ready.get('checking') or ready.get('environment', {}).get('checking')
     camera_issue = preflight.camera_setup_issue(settings)
     if camera_issue:
@@ -2676,11 +2797,20 @@ def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped):
     if not bpy.data.filepath or bpy.data.is_dirty:
         setup.operator('wm.save_as_mainfile' if not bpy.data.filepath else 'wm.save_mainfile',
                        text='Save scene before capture', icon='FILE_TICK')
+    animation = settings.dataset_mode == 'ANIMATION' and scene is not None
+    if animation:
+        from .animation_capture import capture_range
+        start, end, step = capture_range(scene, settings)
+        frames = len(range(start, end + 1, step))
+        cameras = ready.get("camera_count", 0)
+        wrapped(setup, f"{frames:,} frames / {cameras:,} cameras / {frames*cameras:,} images")
     row = setup.row()
     row.enabled = not errors and not checking and not camera_issue
     row.scale_y = 1.4
     row.operator('lichtfeld.export_dataset' if capture_only else 'lichtfeld.start_training',
-                 text='Generate dataset…' if capture_only else 'Capture and start training',
+                 text=("Export dataset sequence..." if animation and capture_only else
+                       "Generate dataset…" if capture_only else
+                       "Capture and train animation" if animation else "Capture and start training"),
                  icon='EXPORT' if capture_only else 'PLAY')
 
 
@@ -2771,7 +2901,7 @@ def draw_training(self, context):
         row.enabled = settings.discovered_session not in {'NONE', ''}
         row.operator("lichtfeld.attach_session", icon="LINKED")
         return
-    installation = preflight.environment(prefs) if settings.dataset_mode != 'EXPORT' else None
+    installation = None if workflow.capture_only(settings) else preflight.environment(prefs)
     setup = layout.column()
     setup.enabled = not settings.operation_busy
     setup.use_property_split = True
@@ -2804,7 +2934,7 @@ def draw_training(self, context):
             row.operator("lichtfeld.restart_training", text="Train saved images from scratch", icon="PLAY")
         draw_job_navigation(layout, settings)
         return
-    capture_only = settings.dataset_mode == "EXPORT"
+    capture_only = workflow.capture_only(settings)
     ready = preflight.cached(context, prefs, capture_only=capture_only)
     errors = preflight.issues(ready)
     camera_setup_issue = preflight.camera_setup_issue(settings)
@@ -2834,7 +2964,7 @@ def draw_training(self, context):
     start.enabled = not settings.operation_busy
     backend_required = draw_backend_requirement(start, prefs, installation, wrapped)
     if not backend_required:
-        draw_capture_actions(start, settings, ready, errors, capture_only, wrapped)
+        draw_capture_actions(start, settings, ready, errors, capture_only, wrapped, scene=context.scene)
         if ready['environment'].get('folder_issue') == 'jobs':
             start.operator('lichtfeld.setup', text='Choose jobs folder…')
     camera_issues = ready.get('camera_issues')
@@ -2914,6 +3044,9 @@ def history_changing(_):
 
 @persistent
 def history_changed(_):
+    from . import animation_preview
+
+    animation_preview.after_history()
     for scene in bpy.data.scenes:
         scene.lichtfeld_training.operation_busy = False
         scene.lichtfeld_training.importing = False
@@ -2926,6 +3059,12 @@ def history_changed(_):
 @persistent
 def saved(_):
     preflight.saved()
+
+
+@persistent
+def before_save(_):
+    from . import animation_preview
+    animation_preview.clear()
 
 
 @persistent
@@ -2950,6 +3089,9 @@ def unloading(_):
 
 @persistent
 def loaded(_):
+    from . import animation_preview
+
+    animation_preview.loaded()
     capture_preview.clear_camera_indices()
     capture_preview.clear_test_viewers()
     preflight.clear()
@@ -2979,7 +3121,7 @@ def loaded(_):
 
 
 _CLASSES = (LichtFeldPanelState, LichtFeldPreferences, LichtFeldSourceRef, LichtFeldCaptureCollection, LichtFeldRigReference, LichtFeldSettings, LF_OT_notice, LF_OT_verify, LF_OT_setup, LF_OT_panorama_density, LF_OT_capture_collection, LF_OT_rig, LF_OT_live_rig, rig_edit.LF_GGT_live_rig,
-            LF_OT_start, LF_OT_export_dataset, LF_OT_create_capture_region, LF_OT_pick_sources, LF_OT_select_aim, LF_OT_inspect_camera, LF_OT_read_rig, LF_OT_command, LF_OT_import, LF_OT_resume, LF_OT_dataset, LF_OT_new_capture, LF_OT_inspect_dataset, LF_OT_restart, LF_OT_folder, LF_OT_reconnect, LF_OT_load_job, LF_OT_compare,
+            LF_OT_start, LF_OT_export_dataset, LF_OT_create_capture_region, LF_OT_pick_sources, LF_OT_select_aim, LF_OT_inspect_camera, LF_OT_read_rig, LF_OT_command, LF_OT_import, LF_OT_preview_animation, LF_OT_retry_animation, LF_OT_resume, LF_OT_dataset, LF_OT_new_capture, LF_OT_inspect_dataset, LF_OT_restart, LF_OT_folder, LF_OT_reconnect, LF_OT_load_job, LF_OT_compare,
             LF_OT_setup_view, LF_OT_scan_sessions, LF_OT_attach_session, LF_OT_detach_session, LF_OT_previous_job, LF_OT_color_look, LF_OT_color_command, LF_OT_model_view, LF_OT_color_view, LF_OT_capture_lighting,
             *rig_path.CLASSES, *rig_mesh_ui.CLASSES, *rig_analysis.CLASSES, *capture_preview.CLASSES, *scene_render.CLASSES, *portal_ui.CLASSES)
 
@@ -3005,6 +3147,7 @@ def register():
     bpy.app.handlers.redo_pre.append(history_changing)
     bpy.app.handlers.undo_post.append(history_changed)
     bpy.app.handlers.redo_post.append(history_changed)
+    bpy.app.handlers.save_pre.append(before_save)
     bpy.app.handlers.save_post.append(saved)
     bpy.app.handlers.load_post.append(loaded)
     bpy.app.handlers.load_pre.append(unloading)
@@ -3036,6 +3179,8 @@ def unregister():
     for handlers in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         if history_changed in handlers:
             handlers.remove(history_changed)
+    if before_save in bpy.app.handlers.save_pre:
+        bpy.app.handlers.save_pre.remove(before_save)
     if saved in bpy.app.handlers.save_post:
         bpy.app.handlers.save_post.remove(saved)
     if loaded in bpy.app.handlers.load_post:

@@ -160,6 +160,29 @@ class JobControlTests(unittest.TestCase):
                 finally:
                     owner.close()
 
+    def test_observer_tracks_views_in_the_current_animation_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "frames/000000/capture-progress.json"
+            second = root / "frames/000001/capture-progress.json"
+            first.parent.mkdir(parents=True)
+            atomic_json(root / "job.json", {"id": "job", "animation": {"frames": [{}, {}]}})
+            atomic_json(root / "state.json", {"state": "rendering", "capture_ordinal": 0, "control_protocol": 1})
+            atomic_json(first, {"done": 1, "total": 12})
+            observer = reader.Observer(root)
+            try:
+                until(lambda: observer.status.get("capture", {}).get("done") == 1)
+                atomic_json(first, {"done": 12, "total": 12})
+                until(lambda: observer.status.get("capture", {}).get("done") == 12)
+                atomic_json(root / "state.json", {"state": "rendering", "capture_ordinal": 1, "control_protocol": 1})
+                until(lambda: observer.status.get("capture_ordinal") == 1 and not observer.status["capture"])
+                second.parent.mkdir()
+                atomic_json(second, {"done": 2, "total": 12})
+                until(lambda: observer.status.get("capture", {}).get("done") == 2)
+            finally:
+                observer.close()
+                observer.thread.join(5)
+
     def test_observers_share_view_but_not_control_and_timeout_clears_backlog(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

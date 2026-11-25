@@ -155,6 +155,7 @@ class Observer:
 
     def _run(self):
         client = None
+        client_directory = None
         controller = None
         cached_metadata = {}
         cached_stamps = {}
@@ -252,9 +253,27 @@ class Observer:
                         except (ValueError, UnicodeError, RecursionError) as error:
                             job = {}
                             state = {'state': 'failed', 'error': 'Cannot read training job: ' + str(error)}
+                        child_runtime = {}
+                        preview = state.get("animation_preview") if state.get("state") == "training animation" else None
+                        if isinstance(preview, str):
+                            try:
+                                child = artifact_path(self.root, f"{preview}/runtime.json")
+                                child_runtime = read_json(child, {})
+                            except (OSError, ValueError):
+                                child_runtime = {}
+                            if isinstance(child_runtime, dict):
+                                runtime = {**runtime, **{k: child_runtime[k] for k in
+                                           ("session_directory", "geometry", "preview", "preview_error", "preview_seconds")
+                                           if k in child_runtime}}
                         directory = runtime.get("session_directory")
-                        if directory and client is None:
-                            client = SessionClient(directory, "Blender owner")
+                        if directory != client_directory:
+                            if client:
+                                try:
+                                    client.close()
+                                except OSError:
+                                    pass
+                            client = SessionClient(directory, "Blender owner") if directory else None
+                            client_directory = directory
                         if client:
                             client.touch()
                         if controller is None and job.get("id"):
@@ -318,9 +337,25 @@ class Observer:
                                 phase = "controller_lost"
                         # Build privately: file reads/stat release the GIL. Publishing
                         # early exposes missing checkpoint/best/control keys to the UI.
+                        ordinal = state.get("capture_ordinal")
+                        plan = job.get("animation") or {}
+                        if (phase in {"rendering", "finalizing capture"} and type(ordinal) is int
+                                and 0 <= ordinal < len(plan.get("frames", ()))):
+                            capture = read_json(self.root / "frames" / f"{ordinal:06d}" / "capture-progress.json", {})
+                        else:
+                            capture = metadata("capture-progress.json")
                         snapshot = {**runtime, **state, "state": phase, "job": job,
-                                       "capture": metadata("capture-progress.json"),
+                                       "capture": capture if isinstance(capture, dict) else {},
                                        "backend_alive": process_alive(state.get("backend_pid")), "root": str(self.root)}
+                        if isinstance(child_runtime, dict):
+                            step, steps = child_runtime.get("iteration"), child_runtime.get("iterations")
+                            if type(step) is int and type(steps) is int and 0 <= step <= steps and steps > 0:
+                                reported = snapshot.get("animation_step")
+                                if snapshot.get("animation_steps") == steps and type(reported) is int and step < reported <= steps:
+                                    step = reported
+                                snapshot.update(animation_step=step, animation_steps=steps)
+                            if child_runtime.get("state") == "failed" and child_runtime.get("error"):
+                                snapshot["preview_error"] = child_runtime["error"]
                         snapshot["best"] = metadata("best.json")
                         try:
                             render = metadata('capture-render.json', changed_only=True, max_bytes=262144)
@@ -383,6 +418,7 @@ class Observer:
                                  "count": count, "geometry": frame_geometry,
                                  "geometry_ref": self.geometry_ref, "geometry_only": geometry_only,
                                  "geometry_revision": (self.geometry_ref or {}).get("revision", ""),
+                                 "animation_preview": self.status.get("animation_preview"),
                                  "data": data}
                         data = None
                         if self.stop.is_set():

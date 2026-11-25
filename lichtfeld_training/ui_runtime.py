@@ -230,10 +230,18 @@ class Binding:
             bpy.data.pointclouds.remove(buffered[1])
 
     def tick(self, scene, deadline=None):
+        from . import animation_preview
+
         settings = scene.lichtfeld_training
         status = self.reader.status
         self.status = status
         phase = status.get("state", "connecting")
+        animation_preview.sync_live(scene, status)
+        if self.frame and self.frame.get("animation_preview") and (
+                phase != "training animation" or self.frame["animation_preview"] != status.get("animation_preview")):
+            self.cancel_stage()
+            self.reader.acknowledge(self.frame["record"]["id"], geometry_ref=self.frame.get("geometry_ref"))
+            self.frame = None
         if status.get("job", {}).get("id"):
             scene["lichtfeld_expected_job"] = status["job"]["id"]
         running = not self.reader.external and phase not in {"completed", "stopped", "failed", "controller_lost"}
@@ -282,6 +290,13 @@ class Binding:
             capture_total = capture.get("total", len(status.get("job", {}).get("cameras", [])))
             details = [f"Rendering view {capture.get('done', 0)} of {capture_total}"]
             assign(settings, "progress", min(1, counter(capture.get("done", 0)) / max(1, counter(capture_total))))
+        elif phase == "training animation":
+            animation_step = counter(status.get("animation_step", 0))
+            animation_steps = counter(status.get("animation_steps", 0)) or total
+            details = [status.get("message", "Training animation")]
+            if animation_steps:
+                details.append(f"Step {animation_step:,} / {animation_steps:,}")
+            assign(settings, "progress", min(1, animation_step / max(1, animation_steps)))
         else:
             assign(settings, "progress", min(1, step / max(1, total)) if total else 0)
         if phase in {"finalizing capture", "exporting dataset"}:
@@ -297,7 +312,8 @@ class Binding:
             frame = self.frame or self.reader.take()
             if frame:
                 self.frame = frame
-                self.stage = build(scene, frame, self.key)
+                self.stage = (animation_preview.live_steps(scene, frame, lambda: self.reader.status)
+                              if frame.get("animation_preview") else build(scene, frame, self.key))
         assign(settings, "importing", self.stage is not None)
         if self.stage is not None:
             deadline = deadline if deadline is not None else time.perf_counter() + 0.003
@@ -347,6 +363,8 @@ def binding(scene):
 
 
 def tick():
+    from . import animation_preview
+
     global _rotation
     dirty = bool(_actions)
     deadline = time.perf_counter() + 0.003
@@ -385,6 +403,7 @@ def tick():
                 current = binding(scene)
                 active.add(scene["lichtfeld_scene_uuid"])
                 current.tick(scene, deadline)
+                dirty = animation_preview.tick(scene, deadline) or dirty
                 signature = (scene.lichtfeld_training.detail, scene.lichtfeld_training.status,
                              scene.lichtfeld_training.importing, current.max_ms)
                 dirty = dirty or signature != getattr(current, "draw_signature", None)
@@ -392,6 +411,7 @@ def tick():
         except Exception as error:
             fail(scene, str(error))
             dirty = True
+    animation_preview.prune(scenes)
     for key in list(_bindings):
         if key not in active:
             _bindings.pop(key).close()
@@ -463,6 +483,9 @@ def cancel_actions():
 
 
 def before_history():
+    from . import animation_preview
+
+    animation_preview.before_history()
     cancel_actions()
     for value in _bindings.values():
         value.cancel_stage()  # Retain the CPU frame and the live reader to retry.
@@ -477,7 +500,10 @@ def clear_cloud_buffers():
 
 
 def clear():
+    from . import animation_preview
     from .visibility import clear as clear_visibility
+
+    animation_preview.clear()
     clear_visibility()
     for value in _bindings.values():
         value.close()

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 import sys,queue,importlib
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 import bpy
@@ -13,7 +14,7 @@ s=bpy.context.scene.lichtfeld_training
 cloud=bpy.data.pointclouds.new('Visible complete snapshot');result=bpy.data.objects.new('Result',cloud);bpy.context.scene.collection.objects.link(result)
 s.result_object=result;s.running=True;s.status='Training';s.job_directory='/fixture/job'
 status={'state':'training','control_available':True,'iteration':100,'iterations':1000,'best':{'iteration':80},'job':{'id':'fixture'}}
-binding=SimpleNamespace(status=status,reader=SimpleNamespace(error='',status_error=False,commands=queue.Queue(),external=False))
+binding=SimpleNamespace(status=status,reader=SimpleNamespace(error='',status_error=False,commands=queue.Queue(),external=False,stop=Event()))
 class Layout:
     def __init__(self,records=None,parent=None):
         self.records=[] if records is None else records
@@ -28,7 +29,7 @@ class Layout:
     def panel(self,*args,**kw):return self.child(),self.child()
     def panel_prop(self,owner,name):return self.child(),self.child() if getattr(owner,name) else None
     def label(self,**kw):self.records.append(('label',kw.get('text'),True))
-    def progress(self,**kw):pass
+    def progress(self,**kw):self.records.append(('progress',kw.get('text'),True))
     def separator(self,**kw):pass
     def prop(self,*args,**kw):pass
     def operator(self,name,**kw):
@@ -83,6 +84,20 @@ with patch.object(ext.ui_runtime,'peek',return_value=binding),patch.object(ext.u
     status['job']={'id':'session:fixture','sources':[]}
     layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
     assert not any(name=='label' and text=='Settings used for this job' for name,text,enabled in layout.records)
+    binding.reader.external=False;binding.reader.error=''
+    for phase, animation, expected in (
+        ('rendering', False, 'Cancel capture'),
+        ('training', False, 'Stop and save'),
+        ('rendering', True, 'Stop capture'),
+        ('training animation', True, 'Stop training'),
+        ('exporting dataset', True, 'Stop export'),
+    ):
+        status.update(state=phase, job={'id':'fixture', 'animation':animation},
+                      capture={'done':5, 'total':12}, capture_ordinal=0)
+        layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
+        assert ('lichtfeld.training_command', expected, True) in layout.records
+        if animation and phase=='rendering':
+            assert ('progress', 'Views rendered 5 / 12', True) in layout.records
 print('SNAPSHOT_STAGING_NEVER_TOGGLES_CONTROLS_AND_READONLY_PRESERVED_PASS',flush=True)
 s.job_directory='';s.attached_session='';ext.ui_runtime.clear()
 
@@ -101,8 +116,8 @@ for backend in (True,False):
     with patch.object(ext.ui_runtime,'peek',return_value=None),patch.object(ext.preflight,'environment',return_value=installation),patch.object(ext.preflight,'cached',return_value=ready):
         ext.draw_training(SimpleNamespace(layout=layout),context)
     labels=' '.join(text or '' for name,text,enabled in layout.records if name=='label')
-    assert ('lichtfeld.camera_report', 'Check cameras…', True) in layout.records
-    assert '1 camera issue' in labels and 'Poses not checked yet' in labels
+    assert ('lichtfeld.camera_report', 'Review 1 camera issue…', True) in layout.records
+    assert '1 camera issue' not in labels and 'Poses not checked yet' in labels
     assert installation['message'] in labels
     assert camera_error not in labels
     assert sum(name=='lichtfeld.camera_report' for name,text,enabled in layout.records)==1
@@ -114,7 +129,7 @@ ready = {'errors': [], 'camera_issues': {}, 'environment': installation}
 layout = Layout()
 with patch.object(ext.ui_runtime, 'peek', return_value=None), patch.object(ext.preflight, 'environment', return_value=installation), patch.object(ext.preflight, 'cached', return_value=ready), patch.object(ext.rig_analysis, 'last_result', return_value={'repeats': [('Capture 001', 'Repeated view')]}):
     ext.draw_training(SimpleNamespace(layout=layout), context)
-assert ('lichtfeld.camera_report', 'Check cameras…', True) in layout.records
+assert ('lichtfeld.camera_report', 'Check camera poses…', True) in layout.records
 assert ('label', '1 repeated pose (last check)', True) in layout.records
 assert not any(name == 'label' and 'camera issue' in (label or '') for name, label, _ in layout.records)
 print('CAMERA_SUMMARY_PRESERVES_ENVIRONMENT_AND_SAVE_ERRORS_PASS',flush=True)
