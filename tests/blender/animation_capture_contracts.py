@@ -171,7 +171,7 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
                         and preview.object and not preview.object.hide_viewport
                         and preview.displayed == state.get("animation_preview")):
                     live_frames.add(preview.displayed)
-            if state.get("state") in {"completed", "failed", "stopped"} and state.get("supervisor_pid") != supervisor_pid:
+            if state.get("state") in {"completed", "failed", "stopped"} and (supervisor_pid is None or state.get("supervisor_pid") != supervisor_pid):
                 return state
             if stop_capture and not requested and state.get("message", "").startswith("Capturing frame 3"):
                 assert state["capture_ordinal"] == 1, state
