@@ -26,7 +26,7 @@ from .visibility import set_hidden, source_steps
 from .ui_text import draw_disclosure, draw_paragraph
 from .session_geometry import source_model_transform
 from . import ui_runtime
-from . import jobs, preflight, workflow, rig_geometry, rig_path, rig_edit, rig_analysis, training_options, preview_scene, capture_settings, capture_preview, scene_render, ui_help, portal_ui
+from . import jobs, preflight, workflow, rig_geometry, rig_path, rig_mesh, rig_edit, rig_analysis, training_options, preview_scene, capture_settings, capture_preview, scene_render, ui_help, portal_ui
 
 _PACKAGE = __package__
 _ROOT = Path(__file__).resolve().parent
@@ -174,6 +174,9 @@ def rig_recipe(settings, applied=None):
     if settings.rig_mode in rig_edit.RADIAL_MODES and (jitter := rig_edit.rotation_variation(settings)):
         values.update(rig_rotation_variation=jitter,
                       rig_variation_seed=settings.rig_variation_seed)
+    if settings.rig_mode == 'MESH' and settings.rig_mesh_distribution == 'GRID':
+        values.update(rig_grid_columns=settings.rig_grid_columns, rig_grid_rows=settings.rig_grid_rows,
+                      rig_grid_distance=settings.rig_grid_distance)
     # Default path controls must leave existing recipes byte-for-byte unchanged,
     # including radial rigs whose live editor compares their applied recipe.
     if settings.rig_mode == 'PATH':
@@ -393,7 +396,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_path_reverse: BoolProperty(name="Reverse viewing direction", description="Look toward the previous sampled point without changing positions; applies to Follow path or Panorama stations facing Along path")
     rig_path_link: BoolProperty(name="Follow guide transforms", description="After Apply, cameras follow guide movement, rotation and uniform scaling in Object Mode. Curve edits, spacing/count changes and nonuniform scaling need Apply")
     rig_mesh: PointerProperty(name="Placement mesh", type=bpy.types.Object, poll=lambda self,obj: obj.type == 'MESH')
-    rig_mesh_distribution: EnumProperty(name="Placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces")])
+    rig_mesh_distribution: EnumProperty(name="Placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
+    rig_grid_columns: IntProperty(name="Views per pass", default=4, min=1, max=1000)
+    rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000)
+    rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
+                                    subtype="DISTANCE", unit="LENGTH")
     rig_mesh_orientation: EnumProperty(name="Look", items=[("INWARD", "Inward", "Look opposite the outward face normals"), ("OUTWARD", "Outward", "Look along the face normals"), ("TARGET", "Look at target", "Use the aim target controls")])
     rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000, subtype="DISTANCE", unit="LENGTH")
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
@@ -829,14 +836,18 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                   if settings.rig_auto_fit else settings.rig_radius)
         points = []
         mesh_directions = []
+        grid_up = None
         path_inverse = None
         path_rotation = None
         if settings.rig_mode == "MESH":
-            from . import rig_mesh
-            for item in rig_mesh.positions(context, settings.rig_mesh, settings.views, settings.rig_mesh_distribution, settings.rig_mesh_orientation, settings.rig_mesh_offset):
+            grid = (settings.rig_grid_columns, settings.rig_grid_rows, settings.rig_grid_distance)
+            for item in rig_mesh.positions(context, settings.rig_mesh, settings.views, settings.rig_mesh_distribution,
+                                           settings.rig_mesh_orientation, settings.rig_mesh_offset, grid=grid):
                 if item is not None:
                     points.append(Vector(item[0]))
                     mesh_directions.append(Vector(item[1]))
+                    if len(item) == 3:
+                        grid_up = Vector(item[2])
                 yield
         elif settings.rig_mode == 'PATH':
             path_curve = settings.rig_curve
@@ -949,7 +960,12 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                 direction = rig_path.tangent(points, index, cyclic, settings.rig_path_reverse)
             if direction.length < 1e-8:
                 raise ValueError("A camera coincides with its target or a duplicate path sample; adjust the rig")
-            rotation = direction.to_track_quat("-Z", "Y")
+            if grid_up is not None and not uses_aim:
+                forward = direction.normalized()
+                right = forward.cross(grid_up).normalized()
+                rotation = Matrix((right, grid_up, -forward)).transposed().to_quaternion()
+            else:
+                rotation = direction.to_track_quat("-Z", "Y")
             if station_directions and station_frame != 'GUIDE':
                 if world_yaw:
                     yaw = math.atan2(station_direction.y, station_direction.x)
@@ -1296,7 +1312,8 @@ class LF_OT_read_rig(bpy.types.Operator):
                 objects[name] = obj
             for name in ("rig_mode", "views", "rig_min", "rig_max", "rig_rings", "rig_distance",
                          "rig_phase", "rig_lens", "rig_orientation", "rig_auto_fit", "rig_radius",
-                         "rig_mesh_distribution", "rig_mesh_orientation", "rig_mesh_offset"):
+                         "rig_mesh_distribution", "rig_mesh_orientation", "rig_mesh_offset",
+                         "rig_grid_columns", "rig_grid_rows", "rig_grid_distance"):
                 if name in values:
                     setattr(s, name, values[name])
             s.rig_auto_fit = values.get("rig_auto_fit", True)
@@ -2501,7 +2518,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             row.enabled = context.active_object is not None and context.active_object.type == 'MESH'
             row.operator('lichtfeld.propose_floor_stations', text='Propose stations from floor…')
         rig_enum('rig_path_sampling', 'Sampling')
-    if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution != 'FACES') and not (
+    if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution == 'SURFACE') and not (
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
         box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
@@ -2528,10 +2545,19 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         if settings.rig_path_link:
             box.label(text='Reshape curve: Apply')
     elif settings.rig_mode == 'MESH':
-        box.prop(settings, 'rig_mesh')
         box.prop(settings, 'rig_mesh_distribution')
+        if settings.rig_mesh_distribution == 'GRID':
+            box.prop(settings, 'rig_mesh', text='Guide')
+            if not settings.rig_mesh:
+                box.operator('lichtfeld.create_planar_grid_guide')
+            box.prop(settings, 'rig_grid_rows')
+            box.prop(settings, 'rig_grid_columns')
+            box.prop(settings, 'rig_grid_distance')
+            box.label(text=f'{settings.rig_grid_rows * settings.rig_grid_columns:,} cameras')
+        else:
+            box.prop(settings, 'rig_mesh')
+            box.prop(settings, 'rig_mesh_offset')
         box.prop(settings, 'rig_mesh_orientation')
-        box.prop(settings, 'rig_mesh_offset')
     if rig_edit.panorama_stations(settings):
         if settings.rig_mode == 'PATH':
             box.prop(settings, 'rig_station_frame')
@@ -2942,7 +2968,7 @@ def loaded(_):
 _CLASSES = (LichtFeldPanelState, LichtFeldPreferences, LichtFeldSourceRef, LichtFeldCaptureCollection, LichtFeldRigReference, LichtFeldSettings, LF_OT_notice, LF_OT_verify, LF_OT_setup, LF_OT_panorama_density, LF_OT_capture_collection, LF_OT_rig, LF_OT_live_rig, rig_edit.LF_GGT_live_rig,
             LF_OT_start, LF_OT_export_dataset, LF_OT_create_capture_region, LF_OT_pick_sources, LF_OT_select_aim, LF_OT_inspect_camera, LF_OT_read_rig, LF_OT_command, LF_OT_import, LF_OT_resume, LF_OT_dataset, LF_OT_new_capture, LF_OT_inspect_dataset, LF_OT_restart, LF_OT_folder, LF_OT_reconnect, LF_OT_load_job, LF_OT_compare,
             LF_OT_setup_view, LF_OT_scan_sessions, LF_OT_attach_session, LF_OT_detach_session, LF_OT_previous_job, LF_OT_color_look, LF_OT_color_command, LF_OT_model_view, LF_OT_color_view, LF_OT_capture_lighting,
-            *rig_path.CLASSES, *rig_analysis.CLASSES, *capture_preview.CLASSES, *scene_render.CLASSES, *portal_ui.CLASSES)
+            *rig_path.CLASSES, *rig_mesh.CLASSES, *rig_analysis.CLASSES, *capture_preview.CLASSES, *scene_render.CLASSES, *portal_ui.CLASSES)
 
 ui_help.apply(_CLASSES)
 

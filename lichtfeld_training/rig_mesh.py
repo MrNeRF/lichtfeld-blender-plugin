@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2026 LichtFeld Studio Authors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Read-only helper mesh snapshots; numeric placement runs on a worker."""
+import bpy
 import numpy as np
+
+from .rig_path import LF_OT_path_guide
 
 
 def calculate(vertices, triangles, polygon_ids, centers, normals, matrix, count, distribution, orientation, offset):
@@ -41,7 +44,28 @@ def calculate(vertices, triangles, polygon_ids, centers, normals, matrix, count,
     return list(zip(points.tolist(), forward.tolist()))
 
 
-def positions(context, helper, count, distribution, orientation, offset):
+def planar_grid(corners, normal, columns, rows, distance):
+    """Sample a rectangular guide in parallel, alternating passes."""
+    if not 4 <= columns * rows <= 1000:
+        raise ValueError("A planar grid needs 4–1,000 cameras")
+    first, second, opposite, last = corners
+    along = second - first
+    across = last - first
+    width, height = np.linalg.norm(along), np.linalg.norm(across)
+    if (not np.isfinite(corners).all() or min(width, height) < 1e-6 or
+            abs(np.dot(along, across)) > 1e-5 * width * height or
+            np.linalg.norm(opposite - (first + along + across)) > 1e-5 * max(width, height)):
+        raise ValueError("The planar grid guide must be a rectangle")
+    origin = first + normal * distance
+    up = across / height
+    for row in range(rows):
+        indices = range(columns) if row % 2 == 0 else range(columns - 1, -1, -1)
+        for column in indices:
+            point = origin + along * ((column + .5) / columns) + across * ((row + .5) / rows)
+            yield point, normal, up
+
+
+def positions(context, helper, count, distribution, orientation, offset, *, grid=None):
     if not helper or helper.type != 'MESH' or helper.name not in context.scene.objects:
         raise ValueError("Choose a placement mesh in this scene")
     from . import ui_runtime
@@ -52,21 +76,37 @@ def positions(context, helper, count, distribution, orientation, offset):
             raise ValueError("The placement mesh has no faces")
         if len(mesh.vertices) > 200000 or len(mesh.polygons) > 200000:
             raise ValueError("Use a simplified placement mesh (at most 200,000 vertices/faces)")
-        mesh.calc_loop_triangles()
-        vertices = np.empty(len(mesh.vertices) * 3, np.float64)
-        mesh.vertices.foreach_get('co', vertices)
-        yield None
-        triangles = np.empty(len(mesh.loop_triangles) * 3, np.int32)
-        mesh.loop_triangles.foreach_get('vertices', triangles)
-        polygon_ids = np.empty(len(mesh.loop_triangles), np.int32)
-        mesh.loop_triangles.foreach_get('polygon_index', polygon_ids)
-        yield None
-        centers, normals = np.empty(len(mesh.polygons) * 3, np.float64), np.empty(len(mesh.polygons) * 3, np.float64)
-        mesh.polygons.foreach_get('center', centers)
-        mesh.polygons.foreach_get('normal', normals)
-        matrix = np.array(evaluated.matrix_world, dtype=np.float64)
+        if distribution == 'GRID':
+            if len(mesh.polygons) != 1 or len(mesh.polygons[0].vertices) != 4 or len(mesh.vertices) != 4:
+                raise ValueError("Choose a rectangular plane with one face for the planar grid")
+            matrix = evaluated.matrix_world.copy()
+            try:
+                normal_matrix = matrix.to_3x3().inverted().transposed()
+            except ValueError:
+                raise ValueError("The planar grid guide has a singular transform") from None
+            face = mesh.polygons[0]
+            corners = np.array([tuple(matrix @ mesh.vertices[index].co) for index in face.vertices])
+            normal = np.array(tuple((normal_matrix @ face.normal).normalized()))
+        else:
+            mesh.calc_loop_triangles()
+            vertices = np.empty(len(mesh.vertices) * 3, np.float64)
+            mesh.vertices.foreach_get('co', vertices)
+            yield None
+            triangles = np.empty(len(mesh.loop_triangles) * 3, np.int32)
+            mesh.loop_triangles.foreach_get('vertices', triangles)
+            polygon_ids = np.empty(len(mesh.loop_triangles), np.int32)
+            mesh.loop_triangles.foreach_get('polygon_index', polygon_ids)
+            yield None
+            centers, normals = np.empty(len(mesh.polygons) * 3, np.float64), np.empty(len(mesh.polygons) * 3, np.float64)
+            mesh.polygons.foreach_get('center', centers)
+            mesh.polygons.foreach_get('normal', normals)
+            matrix = np.array(evaluated.matrix_world, dtype=np.float64)
     finally:
         evaluated.to_mesh_clear()
+    if distribution == 'GRID':
+        for position, normal, up in planar_grid(corners, normal, *grid):
+            yield position, -normal if orientation == 'INWARD' else normal, up
+        return
     future = ui_runtime.submit(lambda: calculate(vertices.reshape(-1, 3), triangles.reshape(-1, 3), polygon_ids,
                                                 centers.reshape(-1, 3), normals.reshape(-1, 3), matrix,
                                                 count, distribution, orientation, offset))
@@ -77,3 +117,28 @@ def positions(context, helper, count, distribution, orientation, offset):
             yield item
     finally:
         future.cancel()
+
+class LF_OT_planar_grid_guide(bpy.types.Operator):
+    bl_idname = 'lichtfeld.create_planar_grid_guide'
+    bl_label = 'Create plane guide'
+    bl_description = 'Create a rectangular guide at the 3D cursor. Move, scale or rotate it to cover the desired area'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return LF_OT_path_guide.poll(context)
+
+    def execute(self, context):
+        mesh = bpy.data.meshes.new('LichtFeld Grid Guide')
+        mesh.from_pydata([(-1,-1,0), (1,-1,0), (1,1,0), (-1,1,0)], [], [(0,1,2,3)])
+        guide = bpy.data.objects.new(mesh.name, mesh)
+        guide.location = context.scene.cursor.location
+        guide.display_type = 'WIRE'
+        guide.hide_render = True
+        context.scene.collection.objects.link(guide)
+        context.scene.lichtfeld_training.rig_mesh = guide
+        self.report({'INFO'}, 'Plane guide created. Adjust it in the viewport, then apply the rig')
+        return {'FINISHED'}
+
+
+CLASSES = (LF_OT_planar_grid_guide,)

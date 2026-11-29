@@ -143,6 +143,12 @@ In Object Mode, Blender's **Overlays → Extras** shows orange crosses at the po
 
 **Auto fit** calculates a distance that fits the reference in the frame. Leave **Min. factor** at 1 for automatic framing, or increase it to set a minimum radius in multiples of the reference bounding radius. For a closer or exact distance, turn off **Auto fit** and set **Distance**. Create or apply the rig to update the cameras.
 
+### Planar grid
+
+Under **Cameras → Rig settings**, choose **Placement mesh → Planar grid**. Use **Create plane guide** to place a guide at the 3D cursor, or choose an existing mesh with one rectangular face. Move, scale or rotate the guide in the viewport to cover a floor, roof or wall. Set **Passes**, **Views per pass** and **Distance from plane**. Each view sits at the center of its grid cell. The rig alternates direction along successive passes and places cameras only on the passes.
+
+**Inward** points cameras back at the plane. Rotate the guide to work from the other side. Apply the rig, then inspect image overlap in **Check framing**. The guide controls the capture positions and is excluded from capture.
+
 ### Indoor stations from a floor
 
 Select the floor mesh in Object Mode. Under **Cameras → Rig settings**, choose **Curve path**, then **Propose stations from floor…**. Choose **Spacing** or **Station count**, set the height above the floor and confirm. In count mode, manually edited positions count toward the total. The proposal reports when there are fewer valid positions than requested. The proposal creates a guide named **LichtFeld Indoor Stations**. To move individual stations, select that guide in the Outliner and edit its points in Edit Mode. Return to Object Mode and use the regular rig creation or apply action to generate the cameras, then open **Check framing**. Use a mesh containing only the walkable floor in the intended area. For a combined room mesh, separate the floor surface from ceilings, walls and furnishings before proposing stations.
