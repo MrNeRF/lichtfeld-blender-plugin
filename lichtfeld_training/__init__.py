@@ -175,6 +175,8 @@ def rig_recipe(settings, applied=None):
         values.update(rig_rotation_variation=jitter,
                       rig_variation_seed=settings.rig_variation_seed)
     if settings.rig_mode == 'MESH' and settings.rig_mesh_distribution == 'GRID':
+        values.pop('views')
+        values.pop('rig_mesh_offset')
         values.update(rig_grid_columns=settings.rig_grid_columns, rig_grid_rows=settings.rig_grid_rows,
                       rig_grid_distance=settings.rig_grid_distance)
     # Default path controls must leave existing recipes byte-for-byte unchanged,
@@ -397,10 +399,13 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_path_link: BoolProperty(name="Follow guide transforms", description="After Apply, cameras follow guide movement, rotation and uniform scaling in Object Mode. Curve edits, spacing/count changes and nonuniform scaling need Apply")
     rig_mesh: PointerProperty(name="Placement mesh", type=bpy.types.Object, poll=lambda self,obj: obj.type == 'MESH')
     rig_mesh_distribution: EnumProperty(name="Placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
-    rig_grid_columns: IntProperty(name="Views per pass", default=4, min=1, max=1000)
-    rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000)
+    rig_grid_columns: IntProperty(name="Views per pass", default=4, min=1, max=1000,
+                                  description="Camera positions along the first edge of the rectangle (local X on a new guide)")
+    rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000,
+                               description="Number of parallel passes across the width of the guide")
     rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
-                                    subtype="DISTANCE", unit="LENGTH")
+                                    subtype="DISTANCE", unit="LENGTH",
+                                    description="Distance from the guide along its normal, in world units")
     rig_mesh_orientation: EnumProperty(name="Look", items=[("INWARD", "Inward", "Look opposite the outward face normals"), ("OUTWARD", "Outward", "Look along the face normals"), ("TARGET", "Look at target", "Use the aim target controls")])
     rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000, subtype="DISTANCE", unit="LENGTH")
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
@@ -2545,19 +2550,24 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         if settings.rig_path_link:
             box.label(text='Reshape curve: Apply')
     elif settings.rig_mode == 'MESH':
+        grid = settings.rig_mesh_distribution == 'GRID'
+        box.prop(settings, 'rig_mesh', text='Guide' if grid else 'Placement mesh')
         box.prop(settings, 'rig_mesh_distribution')
-        if settings.rig_mesh_distribution == 'GRID':
-            box.prop(settings, 'rig_mesh', text='Guide')
+        if grid:
             if not settings.rig_mesh:
                 box.operator('lichtfeld.create_planar_grid_guide')
             box.prop(settings, 'rig_grid_rows')
             box.prop(settings, 'rig_grid_columns')
             box.prop(settings, 'rig_grid_distance')
-            box.label(text=f'{settings.rig_grid_rows * settings.rig_grid_columns:,} cameras')
-        else:
-            box.prop(settings, 'rig_mesh')
-            box.prop(settings, 'rig_mesh_offset')
+            count = settings.rig_grid_rows * settings.rig_grid_columns
+            row = box.row()
+            row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
+            row.label(text=f'{count:,} cameras')
+            if row.alert:
+                box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
         box.prop(settings, 'rig_mesh_orientation')
+        if not grid:
+            box.prop(settings, 'rig_mesh_offset')
     if rig_edit.panorama_stations(settings):
         if settings.rig_mode == 'PATH':
             box.prop(settings, 'rig_station_frame')

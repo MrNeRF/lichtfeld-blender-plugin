@@ -84,8 +84,16 @@ s.rig_mesh_orientation='INWARD'
 s.rig_grid_rows=3
 s.rig_grid_columns=4
 s.rig_grid_distance=2.5
+s.scope='SELECTION'
+s.source_objects.clear()
+s.source_selection=''
+for obj in bpy.context.selected_objects:
+    obj.select_set(False)
+cube.select_set(True)
 assert bpy.ops.lichtfeld.create_planar_grid_guide()=={'FINISHED'}
 guide=s.rig_mesh
+assert bpy.context.active_object == guide and ext.sources_for(bpy.context) == [cube]
+s.scope='SCENE'
 guide.location=(8, 4, 2)
 guide.scale=(3, 2, 1)
 for tilt in (0, 1.57079632679, .52):
@@ -119,3 +127,26 @@ else:
     raise AssertionError('Non-rectangular grid was accepted')
 assert before==[tuple(o.location) for o in cameras]
 print('PLANAR_GRID_PARALLEL_PASSES_POSE_PERSISTENCE_ROLLBACK_PASS',flush=True)
+
+guide.data.vertices[0].co.x-=.3
+s.rig_grid_rows=1
+s.rig_grid_columns=3
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert '1,000 cameras' in str(error)
+else:
+    raise AssertionError('An undersized grid was accepted')
+assert before==[tuple(o.location) for o in cameras]
+s.rig_grid_columns=4
+s.rig_mesh_orientation='OUTWARD'
+assert bpy.ops.lichtfeld.create_rig()=={'FINISHED'}
+bpy.context.view_layer.update()
+cameras=[o for o in s.camera_collection.objects if o.get('lichtfeld_generated')]
+assert len(cameras)==4
+assert all((camera.matrix_world.to_quaternion() @ Vector((0,0,-1))).dot(normal)>.999 for camera in cameras)
+s.rig_mesh=None
+s.camera_collection=None
+s.capture_collections.clear()
+assert guide not in ext.sources_for(bpy.context)
+print('PLANAR_GRID_SELECTION_LIMIT_AND_ABANDONED_GUIDE_PASS',flush=True)
