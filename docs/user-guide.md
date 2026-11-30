@@ -147,9 +147,9 @@ In Object Mode, Blender's **Overlays → Extras** shows orange crosses at the po
 
 In **Cameras**, expand **Create a rig** or **Rig settings**. Set **Shape** to **Placement mesh** and **Placement** to **Planar grid**. Use **Create plane guide** to place a guide at the 3D cursor, or choose an existing mesh with one rectangular face. The new guide is selected so you can move, scale or rotate it to cover a floor, roof or wall. Passes run along its local X axis, or along the first edge of a rectangular face you supply. Set **Passes**, **Views per pass** and **Distance from plane**. The panel shows the total before you apply the grid. Use 4–1,000 cameras. Each view sits at the center of its grid cell. The rig alternates direction along successive passes and places cameras only on the passes.
 
-For **Inward** views, choose **Suggest spacing…** to set **Passes** and **Views per pass** from an overlap percentage. The estimate uses the guide size, distance, lens and capture format. You can adjust both counts before applying. Suggest again if you change the guide, optics or output aspect ratio. The overlap is estimated on the plane, so inspect elevated surfaces and obstructions in **Check framing**.
-
 **Inward** points cameras back at the plane. Rotate the guide to work from the other side. Apply the rig, then inspect image overlap in **Check framing**. The guide controls the capture positions and is excluded from capture.
+
+For **Inward** views, choose **Suggest spacing…** and enter the minimum **Overlap on guide plane**. The proposal sets **Passes** and **Views per pass**. Review the counts and apply the rig. Run the suggestion again if you change the guide, **Distance from plane**, optics or capture format. Lens shift can increase overlap to cover both edges of the guide. Inspect elevated surfaces and obstructions in **Check framing**.
 
 ### Indoor stations from a floor
 

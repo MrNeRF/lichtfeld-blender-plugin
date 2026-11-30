@@ -14,16 +14,16 @@ PATH_LINK = "LichtFeld Path Transform"
 ROTATION = "LichtFeld Rotation Variation"
 
 
-def guide_creation_poll(operator, context):
+def guide_creation_poll(operator, context, *, action='create a guide'):
     s = context.scene.lichtfeld_training
     if context.mode != 'OBJECT':
-        operator.poll_message_set('Return to Object Mode to create a guide')
+        operator.poll_message_set(f'Return to Object Mode to {action}')
         return False
     if s.running or s.operation_busy or live_root(s):
-        operator.poll_message_set('Finish the current capture, training or rig edit before creating a guide')
+        operator.poll_message_set(f'Finish the current capture, training or rig edit to {action}')
         return False
     if render_busy(context):
-        operator.poll_message_set('Finish Blender\'s render or locked job before creating a guide')
+        operator.poll_message_set(f"Finish Blender's render or locked job to {action}")
         return False
     return True
 

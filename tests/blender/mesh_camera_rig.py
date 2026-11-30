@@ -133,6 +133,27 @@ bpy.context.view_layer.update()
 scene.render.resolution_y = 512
 assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
 assert (s.rig_grid_rows, s.rig_grid_columns) == (5, 4)
+scene.render.resolution_y = 1024
+s.override_shift = True
+s.capture_shift_x = .25
+assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
+assert (s.rig_grid_rows, s.rig_grid_columns) == (3, 7)
+s.capture_shift_x = .6
+try:
+    bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50)
+except RuntimeError as error:
+    assert 'optical axis' in str(error)
+else:
+    raise AssertionError('A shift beyond the guide coverage range was accepted')
+assert (s.rig_grid_rows, s.rig_grid_columns) == (3, 7)
+s.override_shift = False
+bpy.context.view_layer.objects.active = guide
+assert bpy.ops.object.mode_set(mode='EDIT') == {'FINISHED'}
+assert not bpy.ops.lichtfeld.suggest_planar_grid_spacing.poll()
+assert bpy.ops.object.mode_set(mode='OBJECT') == {'FINISHED'}
+assert bpy.ops.lichtfeld.suggest_planar_grid_spacing.poll()
+scene.render.resolution_y = 512
+assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
 s.rig_grid_distance = .01
 try:
     bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=95)

@@ -2498,7 +2498,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')
     narrow = context.region.width < 240 * context.preferences.system.ui_scale
 
-    def rig_enum(name, label):
+    def rig_field(name, label):
         if narrow:
             column = box.column(align=True)
             column.use_property_split = False
@@ -2522,7 +2522,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             row = box.row()
             row.enabled = context.active_object is not None and context.active_object.type == 'MESH'
             row.operator('lichtfeld.propose_floor_stations', text='Propose stations from floor…')
-        rig_enum('rig_path_sampling', 'Sampling')
+        rig_field('rig_path_sampling', 'Sampling')
     if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution == 'SURFACE') and not (
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
         box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
@@ -2542,7 +2542,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
-        rig_enum('rig_orientation', 'Orientation')
+        rig_field('rig_orientation', 'Orientation')
         if settings.rig_orientation == 'TANGENT' or settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame == 'PATH':
             box.prop(settings, 'rig_path_reverse', text='Look backward')
         if settings.rig_path_sampling != 'POINTS' or settings.rig_path_link:
@@ -2556,19 +2556,19 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         if grid:
             if not settings.rig_mesh:
                 box.operator('lichtfeld.create_planar_grid_guide')
+            box.prop(settings, 'rig_mesh_orientation')
             box.prop(settings, 'rig_grid_rows')
-            box.prop(settings, 'rig_grid_columns')
-            box.prop(settings, 'rig_grid_distance')
-            if settings.rig_mesh and settings.rig_mesh_orientation == 'INWARD':
-                box.operator('lichtfeld.suggest_planar_grid_spacing')
+            rig_field('rig_grid_columns', 'Views per pass')
+            rig_field('rig_grid_distance', 'Distance from plane')
+            box.operator('lichtfeld.suggest_planar_grid_spacing')
             count = settings.rig_grid_rows * settings.rig_grid_columns
             row = box.row()
             row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
             row.label(text=f'{settings.rig_grid_rows:,} × {settings.rig_grid_columns:,} = {count:,} cameras')
             if row.alert:
                 box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
-        box.prop(settings, 'rig_mesh_orientation')
-        if not grid:
+        else:
+            box.prop(settings, 'rig_mesh_orientation')
             box.prop(settings, 'rig_mesh_offset')
     if rig_edit.panorama_stations(settings):
         if settings.rig_mode == 'PATH':
