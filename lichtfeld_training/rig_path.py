@@ -118,18 +118,8 @@ class LF_OT_path_guide(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        from . import rig_edit
-        s = context.scene.lichtfeld_training
-        if context.mode != 'OBJECT':
-            cls.poll_message_set('Return to Object Mode to create a path guide')
-            return False
-        if s.running or s.operation_busy or rig_edit.live_root(s):
-            cls.poll_message_set('Finish the current capture, training or rig edit before creating a guide')
-            return False
-        if rig_edit.render_busy(context):
-            cls.poll_message_set('Finish Blender\'s render or locked job before creating a guide')
-            return False
-        return True
+        from .rig_edit import guide_creation_poll
+        return guide_creation_poll(cls, context)
 
     def invoke(self, context, event):
         self.center = context.scene.cursor.location

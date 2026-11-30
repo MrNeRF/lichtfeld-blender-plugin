@@ -14,6 +14,20 @@ PATH_LINK = "LichtFeld Path Transform"
 ROTATION = "LichtFeld Rotation Variation"
 
 
+def guide_creation_poll(operator, context):
+    s = context.scene.lichtfeld_training
+    if context.mode != 'OBJECT':
+        operator.poll_message_set('Return to Object Mode to create a guide')
+        return False
+    if s.running or s.operation_busy or live_root(s):
+        operator.poll_message_set('Finish the current capture, training or rig edit before creating a guide')
+        return False
+    if render_busy(context):
+        operator.poll_message_set('Finish Blender\'s render or locked job before creating a guide')
+        return False
+    return True
+
+
 def copy_reference(source, destination):
     """Copy native RNA storage, including missing-ID tombstones, without aliases."""
     if source.mode == 'OBJECTS' and source.get('objects') is not None:
@@ -480,13 +494,13 @@ def decode_recipe(encoded):
         raise ValueError("Rig metadata must be an object")
     properties = bpy.types.Scene.bl_rna.properties['lichtfeld_training'].fixed_type.properties
     for name in ('views', 'rig_rings', 'rig_min', 'rig_max', 'rig_distance',
-                 'rig_lens', 'rig_radius', 'rig_mesh_offset', 'rig_phase', 'rig_path_spacing',
+                 'rig_lens', 'rig_radius', 'rig_mesh_offset', 'rig_grid_distance', 'rig_grid_columns', 'rig_grid_rows', 'rig_phase', 'rig_path_spacing',
                  'rig_position_variation', 'rig_rotation_variation', 'rig_variation_seed',
                  'rig_station_views', 'rig_station_sweep', 'rig_station_min', 'rig_station_max', 'rig_station_rows'):
         if name not in values:continue
         value=values[name]
         if type(value) not in (int,float) or not math.isfinite(value):raise ValueError("Invalid rig number: "+name)
-        if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
+        if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows","rig_grid_columns","rig_grid_rows"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
         # RNA owns both the bounds and their float32 representation. Metadata
         # must accept what the native controls write, without a second table.
         prop = properties[name]
@@ -498,7 +512,7 @@ def decode_recipe(encoded):
                         ('rig_path_sampling', {'COUNT', 'SPACING', 'POINTS'}),
                         ('rig_station_frame', {'GUIDE', 'PATH', 'TARGET'}),
                         ('rig_station_shape', {'BAND', 'GRID', 'ELEVATION', 'HEMISPHERE', 'SPHERE'}),
-                        ("rig_mesh_distribution",{"SURFACE","FACES"}),
+                        ("rig_mesh_distribution",{"SURFACE","FACES","GRID"}),
                         ("rig_mesh_orientation",{"INWARD","OUTWARD","TARGET"}),
                         ("aim_mode",{"SOURCE","OBJECT","CURSOR","POSITION","VIEWPORT"})):
         if name in values and values[name] not in valid:raise ValueError("Unknown rig mode: "+name)
