@@ -2287,8 +2287,8 @@ def draw_training_controls(setup, settings, wrapped):
 
 
 def draw_capture_format(box, scene, settings, wrapped):
-    box.prop(scene.render, 'resolution_x', text='Width (px)')
-    box.prop(scene.render, 'resolution_y', text='Height (px)')
+    box.prop(scene.render, 'resolution_x', text='Width')
+    box.prop(scene.render, 'resolution_y', text='Height')
     box.prop(scene.render, 'resolution_percentage', text='Scale %')
     row = box.row(align=True)
     row.operator('lichtfeld.render_settings', text='Output settings…').section = 'OUTPUT'
@@ -2474,6 +2474,17 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')
+    narrow = context.region.width < 240 * context.preferences.system.ui_scale
+
+    def rig_enum(name, label):
+        if narrow:
+            column = box.column(align=True)
+            column.use_property_split = False
+            column.label(text=label)
+            column.prop(settings, name, text='')
+        else:
+            box.prop(settings, name)
+
     box.prop(settings, 'rig_mode', text='Shape')
     if settings.rig_mode in rig_edit.RADIAL_MODES:
         box.prop(settings, 'rig_radial_orientation')
@@ -2489,7 +2500,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             row = box.row()
             row.enabled = context.active_object is not None and context.active_object.type == 'MESH'
             row.operator('lichtfeld.propose_floor_stations', text='Propose stations from floor…')
-        box.prop(settings, 'rig_path_sampling')
+        rig_enum('rig_path_sampling', 'Sampling')
     if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution != 'FACES') and not (
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
         box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
@@ -2509,7 +2520,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
-        box.prop(settings, 'rig_orientation')
+        rig_enum('rig_orientation', 'Orientation')
         if settings.rig_orientation == 'TANGENT' or settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame == 'PATH':
             box.prop(settings, 'rig_path_reverse', text='Look backward')
         if settings.rig_path_sampling != 'POINTS' or settings.rig_path_link:

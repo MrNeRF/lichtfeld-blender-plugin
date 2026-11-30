@@ -491,7 +491,7 @@ class LF_OT_capture_framing(bpy.types.Operator):
 
 class LF_OT_close_capture_framing(bpy.types.Operator):
     bl_idname = 'lichtfeld.close_capture_framing'
-    bl_label = 'Back to capture setup'
+    bl_label = 'Back to setup'
     bl_description = 'Return to the original scene and remove the temporary framing scene and camera'
 
     @classmethod
@@ -704,7 +704,7 @@ def draw(layout, context, source, *, width=None):
     box.label(text=camera.name if camera else context.scene.get('capture_camera_name', ''))
     from .rig_edit import render_busy
     box.enabled = not (render_busy(context) or s.operation_busy or s.running or s.job_directory)
-    box.prop(context.window_manager.lichtfeld_panels, 'framing_camera', text='Camera number')
+    box.prop(context.window_manager.lichtfeld_panels, 'framing_camera', text='Camera')
     from .preflight import CAMERA_EXCLUDED, camera_collections
     collections = camera_collections(s)
     if camera and len(collections) > 1:
