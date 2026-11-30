@@ -149,6 +149,8 @@ In **Cameras**, expand **Create a rig** or **Rig settings**. Set **Shape** to **
 
 **Inward** points cameras back at the plane. Rotate the guide to work from the other side. Apply the rig, then inspect image overlap in **Check framing**. The guide controls the capture positions and is excluded from capture.
 
+For **Inward** views, choose **Suggest spacing…** and enter the minimum **Overlap on guide plane**. The proposal sets **Passes** and **Views per pass**. Review the counts and apply the rig. Run the suggestion again if you change the guide, **Distance from plane**, optics or capture format. Lens shift can increase overlap to cover both edges of the guide. Inspect elevated surfaces and obstructions in **Check framing**.
+
 ### Indoor stations from a floor
 
 Select the floor mesh in Object Mode. Under **Cameras → Rig settings**, choose **Curve path**, then **Propose stations from floor…**. Choose **Spacing** or **Station count**, set the height above the floor and confirm. In count mode, manually edited positions count toward the total. The proposal reports when there are fewer valid positions than requested. The proposal creates a guide named **LichtFeld Indoor Stations**. To move individual stations, select that guide in the Outliner and edit its points in Edit Mode. Return to Object Mode and use the regular rig creation or apply action to generate the cameras, then open **Check framing**. Use a mesh containing only the walkable floor in the intended area. For a combined room mesh, separate the floor surface from ceilings, walls and furnishings before proposing stations.
