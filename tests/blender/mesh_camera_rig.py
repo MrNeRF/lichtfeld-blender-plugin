@@ -115,6 +115,37 @@ for tilt in (0, 1.57079632679, .52):
         rotation=camera.matrix_world.to_quaternion()
         assert (rotation @ Vector((0,0,-1))).dot(-normal)>.999
         assert (rotation @ Vector((0,1,0))).dot(up)>.999
+# A 24 mm lens with a 36 mm sensor covers 3.75 m across a square frame at 2.5 m.
+# At 50% overlap the 6 x 4 m rectangle needs four columns and three rows.
+scene = bpy.context.scene
+scene.render.resolution_x = scene.render.resolution_y = 1024
+scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1
+s.override_optics = False
+s.override_shift = False
+s.rig_lens = 24
+for tilt in (0, 1.57079632679):
+    guide.rotation_euler.x = tilt
+    bpy.context.view_layer.update()
+    assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
+    assert (s.rig_grid_rows, s.rig_grid_columns) == (3, 4)
+guide.rotation_euler.x = .52
+bpy.context.view_layer.update()
+scene.render.resolution_y = 512
+assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
+assert (s.rig_grid_rows, s.rig_grid_columns) == (5, 4)
+s.rig_grid_distance = .01
+try:
+    bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=95)
+except RuntimeError as error:
+    assert 'Reduce overlap' in str(error)
+else:
+    raise AssertionError('Over-budget spacing was accepted')
+assert (s.rig_grid_rows, s.rig_grid_columns) == (5, 4)
+assert len(cameras) == 12 and all(o.name in s.camera_collection.objects for o in cameras)
+s.rig_mesh_orientation = 'OUTWARD'
+assert not bpy.ops.lichtfeld.suggest_planar_grid_spacing.poll()
+s.rig_mesh_orientation = 'INWARD'
+print('PLANAR_GRID_SPACING_PROJECTED_OVERLAP_AND_BUDGET_PASS', flush=True)
 s.rig_grid_rows=8
 assert bpy.ops.lichtfeld.read_rig()=={'FINISHED'} and s.rig_grid_rows==3
 before=[tuple(o.location) for o in cameras]

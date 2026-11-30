@@ -2559,6 +2559,8 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.prop(settings, 'rig_grid_rows')
             box.prop(settings, 'rig_grid_columns')
             box.prop(settings, 'rig_grid_distance')
+            if settings.rig_mesh and settings.rig_mesh_orientation == 'INWARD':
+                box.operator('lichtfeld.suggest_planar_grid_spacing')
             count = settings.rig_grid_rows * settings.rig_grid_columns
             row = box.row()
             row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
