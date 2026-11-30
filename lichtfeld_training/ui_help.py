@@ -38,7 +38,7 @@ PROPERTIES = {
     'rig_aim_position': 'Explicit world-space position of the aiming target before the aim offset is added',
     'rig_curve': 'One evaluated Poly, Bezier or NURBS spline sampled at equal world-space distances; excluded from capture',
     'rig_mesh': 'Evaluated helper mesh used to place cameras; the helper is excluded from captured images',
-    'rig_mesh_distribution': 'Sample the helper surface at the requested count, or place one camera at each face center',
+    'rig_mesh_distribution': 'Sample the guide surface, place one camera at each face center, or lay out parallel passes on a rectangle',
     'rig_mesh_orientation': 'Point cameras inward, outward along helper normals, or toward the chosen aiming target',
     'rig_mesh_offset': 'Offset camera positions along the helper’s world-space face normals, in scene units',
     'seed_method': 'Initialize Gaussians from rendered visible surfaces and image colors, or from sampled surface geometry',

@@ -2562,7 +2562,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             count = settings.rig_grid_rows * settings.rig_grid_columns
             row = box.row()
             row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
-            row.label(text=f'{count:,} cameras')
+            row.label(text=f'{settings.rig_grid_rows:,} × {settings.rig_grid_columns:,} = {count:,} cameras')
             if row.alert:
                 box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
         box.prop(settings, 'rig_mesh_orientation')
