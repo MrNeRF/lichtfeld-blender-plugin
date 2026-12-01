@@ -298,6 +298,10 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
     animation_start: IntProperty(name="Start", default=1, min=FRAME_MIN, max=FRAME_MAX)
     animation_end: IntProperty(name="End", default=250, min=FRAME_MIN, max=FRAME_MAX)
+    animation_training: EnumProperty(name="Animation training", items=(
+        ("INDEPENDENT", "Independent frames", "Train a separate splat for each captured frame"),
+        ("TEMPORAL", "Temporal 4DGS", "Train one animated splat from all synchronized views")),
+        default="INDEPENDENT")
     animation_step: IntProperty(name="Frame step", min=1, default=1,
         description="Sample every N frames in the scene frame range")
     dataset_job_directory: StringProperty(name="Saved job folder", subtype="DIR_PATH")
@@ -1555,6 +1559,8 @@ class LF_OT_start(bpy.types.Operator):
                 scene = context.scene
                 job["animation"] = frame_plan(root, *capture_range(scene, settings),
                                               scene.render.fps, scene.render.fps_base)
+                if settings.animation_training == "TEMPORAL" and not export_directory:
+                    job["temporal_training"] = True
             if not bpy.app.background:
                 readiness = preflight.cached(context, prefs, capture_only=bool(export_directory), capture=capture)
                 if preflight.issues(readiness):
@@ -2511,6 +2517,7 @@ def draw_capture_sources(box, context, settings):
             box.prop(settings, "animation_start")
             box.prop(settings, "animation_end")
         box.prop(settings, "animation_step")
+        box.prop(settings, "animation_training")
     else:
         box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
 

@@ -330,7 +330,8 @@ class Observer:
                         if terminal:
                             self.command_pending = None
                             self.command_backlog.clear()
-                        phase = phase if terminal else runtime.get("state", phase)
+                        if not terminal and not job.get("temporal_training"):
+                            phase = runtime.get("state", phase)
                         heartbeat = read_json(self.root / "heartbeat.json", {})
                         if not terminal and time.time() - heartbeat.get("updated", state.get("updated", time.time())) > 15:
                             if not process_alive(state.get("supervisor_pid")):
@@ -418,7 +419,8 @@ class Observer:
                                  "count": count, "geometry": frame_geometry,
                                  "geometry_ref": self.geometry_ref, "geometry_only": geometry_only,
                                  "geometry_revision": (self.geometry_ref or {}).get("revision", ""),
-                                 "animation_preview": self.status.get("animation_preview"),
+                                 "animation_preview": (record["temporal"]["frame_index"] if record.get("temporal")
+                                                       else self.status.get("animation_preview")),
                                  "data": data}
                         data = None
                         if self.stop.is_set():

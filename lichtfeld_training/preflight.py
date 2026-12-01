@@ -227,7 +227,10 @@ def collect(context,capture_only=False,*,single_render=False):
   capture_settings.camera_for(s)
   render=scene_render.snapshot(context.scene)
   if not single_render and workflow.capture_sequence(s):
-   frame_numbers(*capture_range(context.scene,s))
+   frames = frame_numbers(*capture_range(context.scene,s))
+   if not capture_only and s.animation_training == "TEMPORAL":
+    if len(frames) < 2: errors.append("Temporal training requires at least two captured frames.")
+    if s.enable_eval: errors.append("Turn off Evaluate model for temporal training.")
  except (ValueError,KeyError) as error:errors.append(str(error))
  for obj in object_steps(capture_objects(context)):
   if is_surface(obj, helpers):

@@ -232,7 +232,8 @@ def current(scene):
 
 
 def live_steps(scene, frame, status):
-    if frame["data"] is None or status().get("animation_preview") != frame["animation_preview"]:
+    temporal = frame["job"].get("temporal_training")
+    if frame["data"] is None or (not temporal and status().get("animation_preview") != frame["animation_preview"]):
         return
     playback = current(scene)
     if playback is None:
@@ -243,7 +244,7 @@ def live_steps(scene, frame, status):
         return
     cloud = yield from ui_runtime.pointcloud_steps(frame["data"], frame["count"], "LichtFeld Animation")
     try:
-        if current(scene) is not playback or status().get("animation_preview") != frame["animation_preview"]:
+        if current(scene) is not playback or status().get("state") != "training animation" or (not temporal and status().get("animation_preview") != frame["animation_preview"]):
             return
         playback.attach_cloud(cloud, frame.get("geometry"))
         playback.displayed = frame["animation_preview"]
@@ -260,7 +261,7 @@ def sync_live(scene, status):
         if status.get("state") != "training animation":
             _active.pop(scene.as_pointer()).close()
         else:
-            playback.frame = status.get("animation_preview")
+            playback.frame = playback.displayed if status.get("job", {}).get("temporal_training") else status.get("animation_preview")
 
 
 def toggle(scene, root):

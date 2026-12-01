@@ -429,6 +429,13 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
     root = Path(job["root"])
     plan = job["animation"]
     frames = plan["frames"]
+    if job.get("temporal_training"):
+        if job.get("enable_eval") or len(frames) < 2 or not 1 <= plan["fps"] <= 240:
+            raise ValueError("Temporal training requires at least two frames, 1-240 sampled FPS and evaluation disabled")
+        probe = subprocess.run([job["backend"], "convert", "--capabilities"], capture_output=True,
+                               text=True, timeout=30, **process_options())
+        if probe.returncode or not {"temporal-training-v1", "temporal-ply-sequence-v1"}.issubset(probe.stdout.splitlines()):
+            raise ValueError("Update LichtFeld Studio to train temporal splats and convert them for Blender playback")
     retry = source is None
     if not retry:
         state("preparing capture", message=f"Preparing {len(frames)} frames",
@@ -485,6 +492,9 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
     state("training animation", message=f"Training {len(frames)} frames", animation_retry=True, capture_pending=False)
     if cancelled():
         raise InterruptedError("Animation stopped before training")
+    if job.get("temporal_training"):
+        run_temporal_animation(job, state, heartbeat, cancelled)
+        return
     results = run_animation_batch(root, job["backend"], plan, config,
                                   evaluation=job.get("enable_eval", False),
                                   heartbeat=heartbeat, cancelled=cancelled,
@@ -516,6 +526,49 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
     write_sequence(output, plan, sequence, "ply")
     state("completed", message=f"Saved {len(frames)} splats", sequence_frames=len(frames),
           export_directory=str(output))
+
+
+def run_temporal_animation(job, state, heartbeat, cancelled):
+    root, plan = Path(job["root"]), job["animation"]
+    frames = plan["frames"]
+    write_sequence(root, plan, (str(Path(e["capture"]).relative_to(root) / "dataset") for e in frames), "dataset")
+    env = backend_environment(root, job["backend"])
+    env["LFS_BLENDER_JOB"] = str(root / "job.json")
+    env["LFS_BLENDER_TEMPORAL"] = "1"
+    command = training_command({**job, "dataset_root": root / "sequence.json"},
+                               Path(__file__).with_name("backend_hook.py"))
+    def run(args, phase):
+        with (root / "training.log").open("ab") as log:
+            child = subprocess.Popen(args, cwd=Path(job["backend"]).parent, env=env, stdout=log,
+                                     stderr=subprocess.STDOUT, **process_options())
+            try:
+                state(phase, backend_pid=child.pid, capture_pending=False)
+                while child.poll() is None:
+                    heartbeat()
+                    if cancelled():
+                        raise InterruptedError("Temporal animation stopped")
+                    time.sleep(.15)
+                if child.returncode:
+                    raise RuntimeError(f"LichtFeld exited with code {child.returncode}. See training.log.")
+            finally:
+                stop_child(child)
+    run(command, "training animation")
+    model = root / "output" / "temporal.ply"
+    if not model.is_file():
+        raise ValueError("Studio did not export the temporal model")
+    output = root / "splats"
+    run([job["backend"], "convert", str(model), "-o", str(output), "-f", "ply",
+         "--sequence-fps", str(plan["fps"])], "converting animation")
+    names = read_dataset_json(output / "sequence.json")["frames"]
+    if names != [f"frame_{i:06d}.ply" for i in range(len(frames))]:
+        raise ValueError("Converted sequence does not match the captured frame times")
+    records = {}
+    for name in names:
+        path = output / name
+        records[path.stem] = {"path": str(path), "bytes": path.stat().st_size, "sha256": digest(path)}
+    write_sequence(output, plan, names, "ply")
+    atomic_json(root / "animation-results.json", records)
+    state("completed", sequence_frames=len(frames), export_directory=str(output))
 
 
 def supervise(job_path, *, retry_animation=False):

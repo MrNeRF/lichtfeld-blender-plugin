@@ -55,10 +55,15 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if not animation or (phase in {"rendering", "finalizing capture"} and "capture_ordinal" in status):
             job.progress(factor=settings.progress, type="BAR", text=text)
         elif phase == "training animation":
-            step = status.get("animation_step", 0)
-            steps = status.get("animation_steps") or total
-            if steps:
-                job.progress(factor=min(1.0, step / steps), type="BAR", text=f"Step {step:,} / {steps:,}")
+            sample = status.get("temporal")
+            if sample:
+                job.progress(factor=min(1., step / max(1, total)), type="BAR",
+                             text=f"Step {step:,} / {total:,} - Frame {sample['frame_index']} / {sample['frame_count']}")
+            else:
+                step = status.get("animation_step", 0)
+                steps = status.get("animation_steps") or total
+                if steps:
+                    job.progress(factor=min(1.0, step / steps), type="BAR", text=f"Step {step:,} / {steps:,}")
             from . import animation_preview
             playback = animation_preview.current(context.scene)
             if playback and playback.object and not playback.error:

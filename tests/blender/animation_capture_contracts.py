@@ -138,7 +138,13 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     settings.capture_timing = "RANGE"
     settings.animation_step = 2
     expect_live = "--expect-live-preview" in sys.argv
+    temporal = "--temporal" in sys.argv
+    if temporal:
+        settings.animation_training = "TEMPORAL"
+        settings.enable_eval = False
     settings.iterations = 1800 if expect_live else 16
+    if temporal:
+        settings.preview_mode = "LIVE"
     settings.max_points = 1000
     settings.seed_points = 1000
     settings.sh_degree = 0
@@ -169,7 +175,7 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
                 preview = animation_preview.current(scene)
                 if (state.get("state") == "training animation" and preview and preview.live
                         and preview.object and not preview.object.hide_viewport
-                        and preview.displayed == state.get("animation_preview")):
+                        and (preview.displayed in (1, 2) if temporal else preview.displayed == state.get("animation_preview"))):
                     live_frames.add(preview.displayed)
             if state.get("state") in {"completed", "failed", "stopped"} and (supervisor_pid is None or state.get("supervisor_pid") != supervisor_pid):
                 return state
@@ -237,8 +243,15 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         state = finished()
     assert state.get("state") == "completed", (job_root, state)
     if expect_live:
-        assert live_frames, "Blender never displayed a live animation snapshot"
+        binding = extension.ui_runtime.binding(scene)
+        assert live_frames, (binding.reader.error, binding.reader.status_error, settings.detail, binding.reader.status.get("preview_error"))
         print("ANIMATION_LIVE_SNAPSHOT_PASS", flush=True)
+    if temporal:
+        assert (job_root / "output" / "temporal.ply").stat().st_size > 0
+        if expect_live:
+            assert live_frames == {1, 2}, live_frames
+        manifest = extension.read_json(job_root / "sequence.json")
+        assert [f["frame"] for f in manifest["frames"]] == [1, 3]
     results = extension.read_json(job_root / "animation-results.json")
     assert set(results) == {"frame_000000", "frame_000001"}
     sequence_folder = Path(state["export_directory"])

@@ -145,6 +145,9 @@ def training_config(job):
                             keep_all_checkpoints=False,
                             stop_refine=max(1,int(job["iterations"]*.95)),
                             grow_until_iter=max(1,job["iterations"]//2))
+    if job.get("temporal_training"):
+        optimization.update(use_exposure_correction=False, use_bilateral_grid=False, use_ppisp=False,
+                            pose_opt=False, calibration_correction=False, undistort=False)
     optimization.update(use_depth_loss=job.get("use_depth_loss", False),
         depth_loss_weight=job.get("depth_loss_weight", 2.0), depth_loss_mode="ssi-depth",
         depth_auto_generate=False, use_normal_loss=job.get("use_normal_loss", False),
@@ -164,6 +167,8 @@ def training_command(job, hook):
             "--config", str(root / "training.json"), "--export", "ply",
             "--test-every", str(job.get("test_every", 8)), "--centralize", "off",
             "--python-script", str(hook), "--no-download"]
+    if job.get("temporal_training"):
+        args += ["--temporal", "--output-name", "temporal"]
     if job.get("enable_eval", True):
         args.append("--eval")
     if job.get("resume"):

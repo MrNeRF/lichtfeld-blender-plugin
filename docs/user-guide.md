@@ -283,3 +283,19 @@ Interrupted representation downloads can resume when the Portal provides the sam
 You can browse and import with the LichtFeld Studio window closed. Import uses Studio's native converter and requires a working CUDA-capable GPU. Before downloading, the extension checks that Studio's converter can export the project's visible splats. The converter combines the project's visible splats and their transforms into one Gaussian object; existing Blender objects and training results remain. The native Gaussian attributes, including the published SH detail, are retained. The current Blender scene's display transform remains in effect. Environment and project cameras are not imported. Enabled crops are applied to their source splats before merging; they are not imported as editable Blender objects. External RAD sources are included at full detail and must be accessible to LichtFeld Studio and fit in memory. Imported assets use Blender's Z-up convention, matching LichtFeld Studio's native PLY drag-out into Blender. This generic orientation differs from returning a Blender-origin training result to its original capture scene.
 
 The Portal account is shared with LichtFeld Studio. **Sign out** removes that shared connection; imported objects remain in Blender. Offline sign-out only removes the local credentials and makes no network requests. Account controls are also available in the extension preferences. Use **Clear Portal cache** in the extension settings to remove retained downloads and thumbnails; files in use by another import are kept. Imported objects and training jobs are unaffected. Upload, automatic synchronization and installation from LichtFeld Studio are not part of this first integration.
+
+
+### Train one animated splat
+
+In **Capture**, choose **Frame range**, set the range and frame step, and select
+**Temporal 4DGS** under **Animation training**. Turn off **Evaluate model** and
+select a Studio build that supports temporal training and PLY sequence conversion.
+Use at least two sampled frames at an effective rate of 1–240 FPS. The trainer
+uses fixed camera calibration and appearance. Its iteration budget applies to
+the entire animation. **Independent frames** keeps the separate per-frame jobs.
+
+During temporal training the panel reports the sampled frame. The live splat
+shows the pose at the time of its snapshot, so the frame can jump between updates.
+The job retains the animated model in `output/temporal.ply`. Studio also samples
+it into the job's `splats` folder for Blender timeline playback. In-between
+Blender frames hold the preceding sampled frame.

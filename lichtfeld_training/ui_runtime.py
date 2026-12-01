@@ -238,7 +238,7 @@ class Binding:
         phase = status.get("state", "connecting")
         animation_preview.sync_live(scene, status)
         if self.frame and self.frame.get("animation_preview") and (
-                phase != "training animation" or self.frame["animation_preview"] != status.get("animation_preview")):
+                phase != "training animation" or (not self.frame["job"].get("temporal_training") and self.frame["animation_preview"] != status.get("animation_preview"))):
             self.cancel_stage()
             self.reader.acknowledge(self.frame["record"]["id"], geometry_ref=self.frame.get("geometry_ref"))
             self.frame = None
@@ -291,7 +291,7 @@ class Binding:
             details = [f"Rendering view {capture.get('done', 0)} of {capture_total}"]
             assign(settings, "progress", min(1, counter(capture.get("done", 0)) / max(1, counter(capture_total))))
         elif phase == "training animation":
-            animation_step = counter(status.get("animation_step", 0))
+            animation_step = step if status.get("temporal") else counter(status.get("animation_step", 0))
             animation_steps = counter(status.get("animation_steps", 0)) or total
             details = [status.get("message", "Training animation")]
             if animation_steps:
