@@ -381,3 +381,33 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     assert bpy.ops.wm.save_as_mainfile(filepath=str(qa / "preview-save.blend"), copy=True) == {"FINISHED"}
     assert not animation_preview.current(scene) and cube.hide_get() == source_hidden
     print("ANIMATION_TIMELINE_PREVIEW_PASS", flush=True)
+
+    linked = [obj for obj in scene.objects if obj.is_property_set("lichtfeld_sequence")]
+    assert len(linked) == 1 and linked[0] == scene.lichtfeld_training.result_object
+    assert bpy.ops.lichtfeld.import_animation() == {"FINISHED"}
+    assert len([obj for obj in scene.objects if obj.is_property_set("lichtfeld_sequence")]) == 1
+    asset = bpy.context.view_layer.objects.active
+    assert asset.type == "POINTCLOUD" and not asset.is_runtime_data and not asset.hide_render
+    assert len(asset.lichtfeld_sequence.frames) == 2
+    for frame, index in [(1, 0), (2, 0), (3, 1), (4, 1)]:
+        scene.frame_set(frame)
+        assert asset.data.get("lichtfeld_sample") == results[f"frame_{index:06d}"]["sha256"]
+        assert len(asset.data.points) > 0
+    asset.location.x += 3
+    name, location = asset.name, asset.location.x
+    saved_scene = qa / "saved-project" / "linked-sequence.blend"
+    saved_scene.parent.mkdir()
+    bpy.ops.wm.save_as_mainfile(filepath=str(saved_scene))
+    bpy.ops.wm.open_mainfile(filepath=str(saved_scene))
+    scene = bpy.context.scene
+    asset = scene.objects[name]
+    assert not animation_preview.current(scene)
+    for frame, index in [(1, 0), (2, 0), (3, 1), (5, None), (1, 0)]:
+        scene.frame_set(frame)
+        if index is None:
+            assert not len(asset.data.points)
+        else:
+            assert asset.data.get("lichtfeld_sample") == results[f"frame_{index:06d}"]["sha256"]
+            assert len(asset.data.points) > 0
+        assert asset.location.x == location
+    print("PERSISTENT_SEQUENCE_REOPEN_AND_TIMELINE_PASS", flush=True)

@@ -33,6 +33,8 @@ For an image dataset sequence, choose **Generate dataset only** and select the e
 When the job finishes, choose **Preview animation** and scrub the Blender timeline. The preview hides other geometry in the job's capture view layer. Use **Show source** and **Show splat** to compare them, and choose Material Preview to inspect the splat appearance. Each sample holds until the next, and the last holds through the configured end frame. The panel shows which sample is loading or visible. **Stop preview** or saving the scene restores source visibility and removes the temporary viewport object.
 
 
+When either animation training mode finishes, Blender adds one Gaussian splat object to the Outliner automatically. **Add sequence to scene** restores a removed result or selects the existing object. Save the Blender project to keep the object, its transform and its link to the job's PLY files. Keep those files with the project. The object holds each pose until the next captured Blender frame and is empty outside the capture range. **Preview animation** remains available for a temporary inspection.
+
 ### Train one animated splat
 
 In **Capture**, choose **Frame range**, set the range and frame step, and select

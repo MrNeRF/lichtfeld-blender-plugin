@@ -209,6 +209,7 @@ class Binding:
         self.reader = Observer(directory, external, prepare=blender_fields)
         self.stage = None
         self.frame = None
+        self.sequence_import_attempt = None
         self.max_ms = 0
         self.status = {}
 
@@ -237,6 +238,15 @@ class Binding:
         self.status = status
         phase = status.get("state", "connecting")
         animation_preview.sync_live(scene, status)
+        job = status.get("job", {})
+        if (phase == "completed" and status.get("sequence_frames") and job.get("animation")
+                and not self.reader.external and not job.get("capture_only")
+                and job["id"] != self.sequence_import_attempt and job["id"] != scene.get("lichtfeld_linked_sequence_job")):
+            self.sequence_import_attempt = job["id"]
+            try:
+                animation_preview.add_to_scene(scene, settings.job_directory, job)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.reader.error = f"Could not add the saved sequence: {error}"
         if self.frame and self.frame.get("animation_preview") is not None and (
                 phase != "training animation" or (not self.frame["job"].get("temporal_training") and self.frame["animation_preview"] != status.get("animation_preview"))):
             self.cancel_stage()

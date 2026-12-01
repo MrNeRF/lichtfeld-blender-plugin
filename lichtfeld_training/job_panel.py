@@ -183,6 +183,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                             + ("..." if total-saved > len(missing) else ""))
             playback = animation_preview.current(context.scene)
             if status.get("sequence_frames") and phase == "completed":
+                row.operator("lichtfeld.import_animation", icon="ADD")
                 row.operator("lichtfeld.preview_animation",
                              text=("Retry preview" if playback.error else "Stop preview") if playback else "Preview animation")
                 if playback:

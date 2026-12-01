@@ -68,6 +68,104 @@ def read_frame(root, record, cancel):
     return len(arrays["means"]), blender_fields(arrays)
 
 
+def sample_index(current, frames, end, key=None):
+    index = bisect_right(frames, current, key=key) - 1
+    return index if index >= 0 and current <= end else None
+
+
+class SequenceFrame(bpy.types.PropertyGroup):
+    frame: bpy.props.IntProperty()
+    path: bpy.props.StringProperty()
+    sha256: bpy.props.StringProperty()
+    # Blender integer properties are signed 32-bit; a PLY can exceed 2 GiB.
+    byte_count: bpy.props.StringProperty()
+
+
+class SequenceSource(bpy.types.PropertyGroup):
+    directory: bpy.props.StringProperty(subtype="DIR_PATH")
+    frames: bpy.props.CollectionProperty(type=SequenceFrame)
+    end: bpy.props.IntProperty()
+
+
+def set_scene_sample(obj, current):
+    source = obj.lichtfeld_sequence
+    frames = source.frames
+    if not frames:
+        return
+    index = sample_index(current, frames, source.end, key=lambda item: item.frame)
+    entry = frames[index] if index is not None else None
+    key = entry.sha256 if entry else "outside"
+    if obj.data.get("lichtfeld_sample") == key:
+        if "lichtfeld_sequence_error" in obj:
+            del obj["lichtfeld_sequence_error"]
+        return
+    if entry:
+        root = Path(bpy.path.abspath(source.directory, library=obj.library))
+        count, fields = read_frame(root, {"path": entry.path, "bytes": int(entry.byte_count),
+                                           "sha256": entry.sha256}, Event())
+    else:
+        count, fields = 0, ()
+    work = ui_runtime.pointcloud_steps(fields, count, "LichtFeld Animation")
+    try:
+        while True:
+            next(work)
+    except StopIteration as finished:
+        cloud = finished.value
+    cloud["lichtfeld_sample"] = key
+    old = obj.data
+    for material in old.materials:
+        cloud.materials.append(material)
+    obj.data = cloud
+    if old.users == 0:
+        bpy.data.pointclouds.remove(old)
+    if "lichtfeld_sequence_error" in obj:
+        del obj["lichtfeld_sequence_error"]
+
+
+@bpy.app.handlers.persistent
+def update_scene_sequences(scene, _depsgraph=None):
+    for obj in scene.objects:
+        if obj.type != "POINTCLOUD" or not obj.is_editable or not obj.is_property_set("lichtfeld_sequence"):
+            continue
+        try:
+            set_scene_sample(obj, scene.frame_current)
+        except (OSError, ValueError, RuntimeError) as error:
+            message = str(error)
+            if obj.get("lichtfeld_sequence_error") != message:
+                obj["lichtfeld_sequence_error"] = message
+                print(f"LichtFeld: {obj.name}: {message}")
+
+
+def add_to_scene(scene, directory, job):
+    job_id = job["id"]
+    existing = next((obj for obj in scene.objects if obj.get("lichtfeld_job_id") == job_id
+                     and obj.is_property_set("lichtfeld_sequence")), None)
+    if existing is not None:
+        return existing
+    (root, frames, end, records), _ = read_sequence(directory)
+    cloud = bpy.data.pointclouds.new("LichtFeld Animation")
+    obj = bpy.data.objects.new("LichtFeld Animation", cloud)
+    try:
+        source = obj.lichtfeld_sequence
+        source.directory = str(root)
+        source.end = end
+        for number, record in zip(frames, records, strict=True):
+            item = source.frames.add()
+            item.frame, item.path = number, record["path"]
+            item.sha256, item.byte_count = record["sha256"], str(record["bytes"])
+        set_scene_sample(obj, scene.frame_current)
+        obj.matrix_world = Matrix(source_model_transform(None).tolist())
+        obj["lichtfeld_result"] = True
+        obj["lichtfeld_job_id"] = job_id
+        scene.collection.objects.link(obj)
+    except Exception:
+        remove_object(obj)
+        raise
+    scene.lichtfeld_training.result_object = obj
+    scene["lichtfeld_linked_sequence_job"] = job_id
+    return obj
+
+
 class Playback:
     def __init__(self, scene, directory, *, live=False):
         self.scene = scene
@@ -100,8 +198,7 @@ class Playback:
         return "Loading preview..."
 
     def sample_index(self, frames, end):
-        current = self.scene.frame_current
-        return bisect_right(frames, current) - 1 if frames[0] <= current <= end else None
+        return sample_index(self.scene.frame_current, frames, end)
 
     def discard_pending(self):
         self.cancel.set()

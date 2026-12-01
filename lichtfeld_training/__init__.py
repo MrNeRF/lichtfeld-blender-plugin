@@ -1927,6 +1927,34 @@ class LF_OT_restart(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class LF_OT_import_animation(bpy.types.Operator):
+    bl_idname = "lichtfeld.import_animation"
+    bl_label = "Add sequence to scene"
+    bl_description = "Link the saved PLY frames to a persistent animated splat in this scene"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        binding = ui_runtime.peek(context.scene)
+        status = binding.status if binding else {}
+        return status.get("state") == "completed" and bool(status.get("sequence_frames"))
+
+    def execute(self, context):
+        from . import animation_preview
+        try:
+            obj = animation_preview.add_to_scene(context.scene, context.scene.lichtfeld_training.job_directory,
+                                                 ui_runtime.peek(context.scene).status["job"])
+        except (OSError, ValueError, RuntimeError) as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        playback = animation_preview.current(context.scene)
+        if playback:
+            animation_preview.toggle(context.scene, playback.directory)
+        context.view_layer.objects.active = obj
+        obj.select_set(True)
+        return {"FINISHED"}
+
+
 class LF_OT_preview_animation(bpy.types.Operator):
     bl_idname = "lichtfeld.preview_animation"
     bl_label = "Preview animation"
@@ -3131,7 +3159,7 @@ def loaded(_):
 
 
 _CLASSES = (LichtFeldPanelState, LichtFeldPreferences, LichtFeldSourceRef, LichtFeldCaptureCollection, LichtFeldRigReference, LichtFeldSettings, LF_OT_notice, LF_OT_verify, LF_OT_setup, LF_OT_panorama_density, LF_OT_capture_collection, LF_OT_rig, LF_OT_live_rig, rig_edit.LF_GGT_live_rig,
-            LF_OT_start, LF_OT_export_dataset, LF_OT_create_capture_region, LF_OT_pick_sources, LF_OT_select_aim, LF_OT_inspect_camera, LF_OT_read_rig, LF_OT_command, LF_OT_import, LF_OT_preview_animation, LF_OT_retry_animation, LF_OT_resume, LF_OT_dataset, LF_OT_new_capture, LF_OT_inspect_dataset, LF_OT_restart, LF_OT_folder, LF_OT_reconnect, LF_OT_load_job, LF_OT_compare,
+            LF_OT_start, LF_OT_export_dataset, LF_OT_create_capture_region, LF_OT_pick_sources, LF_OT_select_aim, LF_OT_inspect_camera, LF_OT_read_rig, LF_OT_command, LF_OT_import, LF_OT_import_animation, LF_OT_preview_animation, LF_OT_retry_animation, LF_OT_resume, LF_OT_dataset, LF_OT_new_capture, LF_OT_inspect_dataset, LF_OT_restart, LF_OT_folder, LF_OT_reconnect, LF_OT_load_job, LF_OT_compare,
             LF_OT_setup_view, LF_OT_scan_sessions, LF_OT_attach_session, LF_OT_detach_session, LF_OT_previous_job, LF_OT_color_look, LF_OT_color_command, LF_OT_model_view, LF_OT_color_view, LF_OT_capture_lighting,
             *rig_path.CLASSES, *rig_mesh_ui.CLASSES, *rig_analysis.CLASSES, *capture_preview.CLASSES, *scene_render.CLASSES, *portal_ui.CLASSES)
 
@@ -3154,6 +3182,11 @@ def restore_appended_scene_settings(context):
 
 
 def register():
+    from . import animation_preview
+    bpy.utils.register_class(animation_preview.SequenceFrame)
+    bpy.utils.register_class(animation_preview.SequenceSource)
+    bpy.types.Object.lichtfeld_sequence = PointerProperty(type=animation_preview.SequenceSource)
+    bpy.app.handlers.frame_change_pre.append(animation_preview.update_scene_sequences)
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.WindowManager.lichtfeld_panels = PointerProperty(type=LichtFeldPanelState)
@@ -3176,6 +3209,11 @@ def register():
 
 
 def unregister():
+    from . import animation_preview
+    bpy.app.handlers.frame_change_pre.remove(animation_preview.update_scene_sequences)
+    del bpy.types.Object.lichtfeld_sequence
+    bpy.utils.unregister_class(animation_preview.SequenceSource)
+    bpy.utils.unregister_class(animation_preview.SequenceFrame)
     if bpy.app.timers.is_registered(restore_scene_settings):
         bpy.app.timers.unregister(restore_scene_settings)
     capture_preview.clear_test_viewers()
