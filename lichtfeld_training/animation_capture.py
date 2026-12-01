@@ -43,6 +43,10 @@ def validate_temporal_capture(count, fps, evaluation):
         raise ValueError("Turn off Evaluate model for temporal training.")
 
 
+def temporal_step_budget(frame_count):
+    return max(6000, 100 * frame_count)
+
+
 def frame_plan(root, start, end, step, fps, fps_base):
     frames = frame_numbers(start, end, step)
     try:

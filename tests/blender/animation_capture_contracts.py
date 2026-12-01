@@ -22,6 +22,8 @@ scene = bpy.context.scene
 scene.render.engine = "CYCLES"
 scene.cycles.device = "CPU"
 cube = bpy.data.objects["Cube"]
+offset_x = 3.0
+cube.location.x = offset_x
 for frame, angle in [(1, 0), (3, .5)]:
     cube.rotation_euler.z = angle
     cube.keyframe_insert(data_path="rotation_euler", frame=frame)
@@ -32,10 +34,11 @@ for index, location in enumerate(((6, 0, 4), (0, 6, 4), (-6, 0, 4), (0, -6, 4)))
     scene.collection.objects.link(camera)
     camera.location = location
     camera.rotation_euler = (-Vector(location)).to_track_quat("-Z", "Y").to_euler()
+    camera.location.x += offset_x
     names.append(camera.name)
 plan = frame_plan(qa, 1, 3, 2, 24, 1)
 worker = root/"lichtfeld_training/render_worker.py"
-world_from_region = (Matrix.Translation((.2, -.15, 0)) @ Matrix.Rotation(.35, 4, "Z")
+world_from_region = (Matrix.Translation((offset_x + .2, -.15, 0)) @ Matrix.Rotation(.35, 4, "Z")
                      @ Matrix.Diagonal((.65, 1.5, 1.5, 1)))
 world_to_unit = np.array(world_from_region.inverted())
 empty = bpy.data.objects.new("Capture region", None)
@@ -156,6 +159,29 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     scene.cycles.samples = 4
     scene.render.resolution_x = scene.render.resolution_y = 64
     scene.render.resolution_percentage = 100
+    if temporal:
+        from bridge_core import training_config
+        scene.render.fps = 30
+        scene.render.fps_base = 1.001
+        assert settings.auto_temporal_steps
+        scan = extension.preflight.collect(bpy.context)
+        try:
+            while True:
+                next(scan)
+        except StopIteration as done:
+            capture = done.value
+        for end, expected in ((4, 6000), (148, 7400), (202, 10100)):
+            settings.animation_end = end
+            job = extension.capture_job(bpy.context, capture, sequence=True)
+            assert job["iterations"] == expected
+            assert training_config(job)["optimization"]["iterations"] == expected
+            assert job["optimizer"]["stop_refine"] == round(expected * settings.refine_end)
+        assert extension.capture_job(bpy.context, capture)["iterations"] == settings.iterations
+        settings.animation_training = "INDEPENDENT"
+        assert extension.capture_job(bpy.context, capture, sequence=True)["iterations"] == settings.iterations
+        settings.animation_training = "TEMPORAL"
+        settings.animation_end = 4
+        settings.auto_temporal_steps = False
     bpy.ops.wm.save_as_mainfile(filepath=str(source))
     if export_sequence:
         destination = qa / "exports"
@@ -230,7 +256,9 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
             output.rename(job_root / "occupied-folder")
         else:
             assert stopped["state"] == "stopped" and not stopped["conversion_pending"], stopped
-            assert (job_root / "output" / "temporal-partial.ply").stat().st_size > 0
+            assert Path(stopped["partial_model"]) == job_root / "output" / "temporal-partial.ply"
+            assert Path(stopped["partial_model"]).stat().st_size > 0
+            assert not (job_root / "temporal-result.json").exists() and not output.exists()
         deadline = time.monotonic() + 10
         while not bpy.ops.lichtfeld.retry_animation.poll() and time.monotonic() < deadline:
             extension.poll_jobs()
@@ -238,6 +266,11 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         assert bpy.ops.lichtfeld.retry_animation() == {"FINISHED"}
         state = finished(supervisor_pid=stopped["supervisor_pid"])
         assert state["state"] == "completed", state
+        deadline = time.monotonic() + 15
+        while not settings.result_object and time.monotonic() < deadline:
+            extension.poll_jobs()
+            time.sleep(.025)
+        assert settings.result_object and settings.result_object.is_property_set("lichtfeld_sequence")
         if "--conversion-retry" in sys.argv:
             assert model.stat().st_mtime_ns == original_model
         if "--no-live" in sys.argv:
@@ -292,6 +325,8 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
             assert live_frames == {1, 2}, live_frames
         manifest = extension.read_json(job_root / "sequence.json")
         assert [f["frame"] for f in manifest["frames"]] == [1, 3]
+        np.testing.assert_allclose([f["seconds"] for f in manifest["frames"]],
+                                   [0, 2 * scene.render.fps_base / scene.render.fps])
     results = extension.read_json(job_root / "animation-results.json")
     assert set(results) == {"frame_000000", "frame_000001"}
     sequence_folder = Path(state["export_directory"])
@@ -333,7 +368,7 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         return playback.object
 
     obj = display(0)
-    original_cloud = obj.data.name
+    original_cloud = obj.data.session_uid
     assert obj.type == "POINTCLOUD" and obj.hide_render
     assert obj.is_runtime_data and obj.data.is_runtime_data
     assert cube.hide_get()
@@ -350,18 +385,17 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     assert playback.frame == 1
     scene.frame_set(1)
     deadline = time.monotonic() + 10
-    while playback.future is not None and time.monotonic() < deadline:
+    while (playback.frame != 0 or playback.displayed != 0) and time.monotonic() < deadline:
         extension.poll_jobs()
-        assert playback.displayed == 0
         time.sleep(.05)
-    assert playback.future is None and not playback.error
+    assert playback.displayed == 0 and not playback.error
     scene.frame_set(2)
     extension.poll_jobs()
     assert playback.displayed == 0
     scene.frame_set(3)
     assert display(1) == obj
-    assert obj.data.name != original_cloud
-    assert bpy.data.pointclouds.get(original_cloud) is None
+    assert obj.data.get("lichtfeld_sample") == results["frame_000001"]["sha256"]
+    assert all(cloud.session_uid != original_cloud for cloud in bpy.data.pointclouds)
     scene.frame_set(4)
     extension.poll_jobs()
     assert playback.displayed == 1 and not obj.hide_viewport
@@ -389,10 +423,23 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     asset = bpy.context.view_layer.objects.active
     assert asset.type == "POINTCLOUD" and not asset.is_runtime_data and not asset.hide_render
     assert len(asset.lichtfeld_sequence.frames) == 2
+    if temporal:
+        from lichtfeld_training.session_geometry import source_model_transform
+        np.testing.assert_allclose(np.asarray(asset.matrix_world), source_model_transform(), atol=1e-6)
+        from lichtfeld_training.session_reader import read_ply
+        with Path(results["frame_000000"]["path"]).open("rb") as stream:
+            means = read_ply(stream)[0]["means"]
+        xyz = np.empty(means.size, dtype=np.float32)
+        asset.data.attributes["position"].data.foreach_get("vector", xyz)
+        np.testing.assert_allclose(xyz.reshape(-1, 3), means)
     for frame, index in [(1, 0), (2, 0), (3, 1), (4, 1)]:
         scene.frame_set(frame)
         assert asset.data.get("lichtfeld_sample") == results[f"frame_{index:06d}"]["sha256"]
         assert len(asset.data.points) > 0
+        xyz = np.empty(len(asset.data.points) * 3, dtype=np.float32)
+        asset.data.attributes["position"].data.foreach_get("vector", xyz)
+        world = xyz.reshape(-1, 3) @ np.asarray(asset.matrix_world)[:3, :3].T + np.asarray(asset.matrix_world)[:3, 3]
+        assert abs(np.median(world[:, 0]) - offset_x) < 1.1
     asset.location.x += 3
     name, location = asset.name, asset.location.x
     saved_scene = qa / "saved-project" / "linked-sequence.blend"
@@ -411,3 +458,23 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
             assert len(asset.data.points) > 0
         assert asset.location.x == location
     print("PERSISTENT_SEQUENCE_REOPEN_AND_TIMELINE_PASS", flush=True)
+    sample = asset.lichtfeld_sequence.frames[1]
+    saved_path = sample.path
+    sample.path = "missing-sample.ply"
+    scene.frame_set(3)
+    assert not len(asset.data.points) and asset.get("lichtfeld_sequence_error")
+    sample.path = saved_path
+    scene.frame_set(3)
+    assert asset.data.get("lichtfeld_sample") == sample.sha256 and "lichtfeld_sequence_error" not in asset
+
+    scene = bpy.data.scenes.new("Inspect existing animation")
+    bpy.context.window.scene = scene
+    assert bpy.ops.lichtfeld.load_job(filepath=str(job_root / "job.json")) == {"FINISHED"}
+    deadline = time.monotonic() + 15
+    while not bpy.ops.lichtfeld.import_animation.poll() and time.monotonic() < deadline:
+        extension.poll_jobs()
+        time.sleep(.025)
+    assert not list(scene.objects)
+    assert bpy.ops.lichtfeld.import_animation() == {"FINISHED"}
+    assert len(scene.objects) == 1
+    print("HISTORICAL_JOB_EXPLICIT_IMPORT_PASS", flush=True)

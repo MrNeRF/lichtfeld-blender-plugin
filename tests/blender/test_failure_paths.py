@@ -690,6 +690,17 @@ class PreviewRegressions(unittest.TestCase):
 
 
 class PreviewFailureIsolation(unittest.TestCase):
+    def test_temporal_contract_failure_stops_native_training(self):
+        bridge, ns = self.bridge()
+        bridge.job = {"temporal_training": True}
+        bridge.api_checked = False
+        bridge.preview_only = True
+        bridge.publish = Mock()
+        bridge.on_start({})
+        self.assertIn("iterations", bridge.error)
+        bridge.publish.assert_called_once_with("failed")
+        ns["lf"].session.return_value.request_stop.assert_called_once()
+
     def bridge(self):
         import ast
         from concurrent.futures import Future

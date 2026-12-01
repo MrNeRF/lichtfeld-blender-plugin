@@ -35,6 +35,14 @@ When the job finishes, choose **Preview animation** and scrub the Blender timeli
 
 When either animation training mode finishes, Blender adds one Gaussian splat object to the Outliner automatically. **Add sequence to scene** restores a removed result or selects the existing object. Save the Blender project to keep the object, its transform and its link to the job's PLY files. Keep those files with the project. The object holds each pose until the next captured Blender frame and is empty outside the capture range. **Preview animation** remains available for a temporary inspection.
 
+Scrubbing loads the selected sample in the background. During playback the last loaded pose stays visible while Blender prepares the next one. Saving or rendering waits for the exact sample at the current frame. When inspecting a completed job through **Open job…**, choose **Add sequence to scene** to insert its object.
+
+If a sample file is missing or fails its integrity check, Blender reports the error and displays an empty splat for that frame. Restore the original PLY and revisit the frame to reload it.
+
+For **View → Viewport Render Animation**, enable **View → Wait for Splat Frames** first. Blender runs viewport capture separately from its regular render callbacks. Turn the option off afterwards to resume background loading while scrubbing. Regular renders and saving already wait automatically.
+
+The saved Blender file includes the currently displayed point cloud. Enable the extension on every machine that renders the animation and make the job folder available there. For interactive animation rendering, Blender’s **Render → Lock Interface** prevents viewport edits while the render updates the splat.
+
 ### Train one animated splat
 
 In **Capture**, choose **Frame range**, set the range and frame step, and select
@@ -44,9 +52,15 @@ Use at least two sampled frames at an effective rate of 1–240 FPS. The trainer
 uses fixed camera calibration and appearance. Its iteration budget applies to
 the entire animation. **Independent frames** keeps the separate per-frame jobs.
 
+**Automatic temporal steps** is on by default and uses 100 steps per captured frame, with a minimum
+of 6,000. For example, 24 captured frames use 6,000 steps and 74 use 7,400,
+regardless of camera count. Frame step affects how many frames are captured.
+Turn the option off to enter a fixed step count.
+
 During temporal training the panel reports the sampled frame. The live splat
 shows the pose at the time of its snapshot, so the frame can jump between updates.
-The job retains the animated model in `output/temporal.ply`. Studio also samples
+The job retains the animated model as `temporal.ply` in the training attempt's
+output folder. A restart uses a new folder if the previous output is occupied. Studio also samples
 it into the job's `splats` folder for Blender timeline playback. In-between
 Blender frames hold the preceding sampled frame.
 
@@ -54,7 +68,11 @@ Blender frames hold the preceding sampled frame.
 
 To load the converted folder through Studio’s sequencer MCP command, pass the FPS from its sequence manifest.
 
-Stopping temporal training asks Studio to finalize its current work. **Restart temporal training** uses the saved captures and starts a fresh optimization. After training succeeds, **Retry conversion** checks the saved model and rebuilds the playback frames. The viewport preview is temporary. Keep the job directory to reopen the sequence after saving a Blender project.
+If training stops early, the panel shows **Stopped** and the step reached. When Studio saves a partial model, choose **Open partial PLY folder** to find `temporal-partial.ply` for that attempt. Blender adds the playback object after a completed training and conversion. **Restart temporal training** starts a fresh optimization from the saved captures.
+
+The temporal playback folder contains a Studio manifest listing the sampled PLY files. Blender uses the captured frame numbers and times stored in the job to place those samples on its timeline. Keep the job folder at its original path when moving the Blender project.
+
+If training finishes but conversion fails, **Retry conversion** verifies the saved temporal model and rebuilds the playback frames. Keep the job directory with the saved Blender project so its timeline object can load those frames.
 
 ## Choose an operation
 

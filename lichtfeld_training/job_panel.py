@@ -63,7 +63,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         elif phase == "training animation":
             sample = status.get("temporal")
             frames = job_settings["animation"]["frames"]
-            if sample and 1 <= sample["frame_index"] <= len(frames):
+            if (isinstance(sample, dict) and type(sample.get("frame_index")) is int
+                    and sample.get("frame_count") == len(frames) and 1 <= sample["frame_index"] <= len(frames)):
                 source_frame = frames[sample["frame_index"] - 1]["frame"]
                 job.progress(factor=min(1., step / max(1, total)), type="BAR",
                              text=f"Step {step:,} / {total:,} · Training frame {source_frame} ({sample['frame_index']}/{sample['frame_count']})")
@@ -196,7 +197,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 row.operator("lichtfeld.retry_animation", icon="FILE_REFRESH",
                              text=("Resume capture" if status.get("capture_pending") else "Retry conversion" if status.get("conversion_pending")
                                    else "Restart temporal training" if job_settings.get("temporal_training") else "Retry unfinished frames"))
-            if status.get("export_directory"):
+            if status.get("partial_model"):
+                row.operator("lichtfeld.open_job", text="Open partial PLY folder", icon="FILE_FOLDER").partial = True
+            elif status.get("export_directory"):
                 row.operator("lichtfeld.open_job", text="Open dataset sequence" if capture_only else "Open splat sequence",
                              icon="FILE_FOLDER").dataset = True
             else:

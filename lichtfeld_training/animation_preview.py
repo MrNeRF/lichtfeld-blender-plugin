@@ -3,8 +3,9 @@
 """A bounded, viewport-only preview of a completed animation job."""
 
 from bisect import bisect_right
+from dataclasses import dataclass, field
 from pathlib import Path
-from threading import Event
+from threading import Event, current_thread, main_thread
 import time
 
 import bpy
@@ -37,6 +38,9 @@ def restore_isolation(scene):
 def read_sequence(directory):
     root = Path(directory).resolve()
     job = jobs.read_job(root / "job.json")
+    recorded_root = Path(job.get("root", root))
+    if recorded_root != root and recorded_root.resolve() != root:
+        recorded_root = root
     records = read_dataset_json(root / "animation-results.json", {})
     entries = job["animation"]["frames"]
     frames = tuple(entry["frame"] for entry in entries)
@@ -49,7 +53,8 @@ def read_sequence(directory):
         record = records.get(f"frame_{ordinal:06d}")
         if not isinstance(record, dict):
             raise ValueError(f"Missing saved splat for frame {entry['frame']}")
-        path = Path(record["path"]).relative_to(root)
+        path = Path(record["path"])
+        path = path.relative_to(recorded_root if path.is_relative_to(recorded_root) else root)
         if (path.parts != ("splats", f"frame_{ordinal:06d}.ply")
                 and (len(path.parts) != 5 or path.parts[:3] != ("frames", f"{ordinal:06d}", "output")
                      or path.name != "frame.ply")):
@@ -87,7 +92,29 @@ class SequenceSource(bpy.types.PropertyGroup):
     end: bpy.props.IntProperty()
 
 
-def set_scene_sample(obj, current):
+@dataclass
+class PendingSample:
+    key: str
+    requested_frame: int
+    cancel: Event = field(default_factory=Event)
+
+
+_pending_samples = {}
+_rendering_scenes = set()
+
+
+@bpy.app.handlers.persistent
+def render_started(scene):
+    _rendering_scenes.add(scene.session_uid)
+    refresh_scene_sequences(scene, synchronous=True)
+
+
+@bpy.app.handlers.persistent
+def render_finished(scene):
+    _rendering_scenes.discard(scene.session_uid)
+
+
+def set_scene_sample(obj, current, *, synchronous=False, playing=False):
     source = obj.lichtfeld_sequence
     frames = source.frames
     if not frames:
@@ -95,22 +122,68 @@ def set_scene_sample(obj, current):
     index = sample_index(current, frames, source.end, key=lambda item: item.frame)
     entry = frames[index] if index is not None else None
     key = entry.sha256 if entry else "outside"
+    identity = obj.session_uid
+    immediate = synchronous or bpy.app.background or bpy.app.is_job_running("RENDER")
+    pending = _pending_samples.get(identity)
+    if pending:
+        if not immediate and (pending.key == key or (playing and entry)):
+            pending.requested_frame = current
+            return
+        pending.cancel.set()
+        del _pending_samples[identity]
     if obj.data.get("lichtfeld_sample") == key:
         if "lichtfeld_sequence_error" in obj:
             del obj["lichtfeld_sequence_error"]
         return
-    if entry:
-        root = Path(bpy.path.abspath(source.directory, library=obj.library))
-        count, fields = read_frame(root, {"path": entry.path, "bytes": int(entry.byte_count),
-                                           "sha256": entry.sha256}, Event())
-    else:
-        count, fields = 0, ()
-    work = ui_runtime.pointcloud_steps(fields, count, "LichtFeld Animation")
-    try:
-        while True:
-            next(work)
-    except StopIteration as finished:
-        cloud = finished.value
+    root = Path(bpy.path.abspath(source.directory, library=obj.library))
+    record = {"path": entry.path, "bytes": int(entry.byte_count), "sha256": key} if entry else None
+    sampled_frame = entry.frame if entry else None
+    request = PendingSample(key, current)
+    cancel = request.cancel
+
+    def install(count, fields):
+        work = ui_runtime.pointcloud_steps(fields, count, "LichtFeld Animation")
+        try:
+            while not cancel.is_set():
+                try:
+                    next(work)
+                except StopIteration as finished:
+                    cloud = finished.value
+                    try:
+                        if sampled_frame is not None:
+                            cloud["lichtfeld_sample_frame"] = sampled_frame
+                        replace_scene_cloud(obj, cloud, key)
+                    finally:
+                        if not cloud.users:
+                            bpy.data.pointclouds.remove(cloud)
+                    return
+                yield
+        finally:
+            work.close()
+            if _pending_samples.get(identity) is request:
+                del _pending_samples[identity]
+                if request.requested_frame != current and obj.data.get("lichtfeld_sample") == key:
+                    set_scene_sample(obj, request.requested_frame)
+
+    if immediate or record is None:
+        count, fields = read_frame(root, record, cancel) if record else (0, ())
+        for _ in install(count, fields):
+            pass
+        return
+    _pending_samples[identity] = request
+
+    def ready(sample):
+        if not cancel.is_set():
+            ui_runtime.schedule(install(*sample), failed)
+    def failed(error):
+        if not cancel.is_set():
+            _pending_samples.pop(identity, None)
+            missing_sample(obj, str(error))
+    ui_runtime.submit(lambda: read_frame(root, record, cancel), ready, failed)
+
+
+def replace_scene_cloud(obj, cloud, key):
+    cloud.is_runtime_data = obj.is_runtime_data
     cloud["lichtfeld_sample"] = key
     old = obj.data
     for material in old.materials:
@@ -122,18 +195,54 @@ def set_scene_sample(obj, current):
         del obj["lichtfeld_sequence_error"]
 
 
+def missing_sample(obj, message):
+    if obj.data.get("lichtfeld_sample") != "unavailable":
+        replace_scene_cloud(obj, bpy.data.pointclouds.new("Unavailable animation frame"), "unavailable")
+    if obj.get("lichtfeld_sequence_error") != message:
+        obj["lichtfeld_sequence_error"] = message
+        if current_thread() is main_thread():
+            ui_runtime.report_notice("WARNING", f"{obj.name}: {message}")
+        else:
+            print(f"LichtFeld: {obj.name}: {message}")
+
+
 @bpy.app.handlers.persistent
 def update_scene_sequences(scene, _depsgraph=None):
+    refresh_scene_sequences(scene, synchronous=scene.session_uid in _rendering_scenes
+                            or scene.lichtfeld_training.wait_for_splat_frames)
+
+
+def draw_view_options(menu, context):
+    if any(obj.type == "POINTCLOUD" and not obj.is_runtime_data and obj.is_property_set("lichtfeld_sequence")
+           for obj in context.scene.objects):
+        menu.layout.prop(context.scene.lichtfeld_training, "wait_for_splat_frames")
+
+
+def timeline_playing(scene):
+    return any(window.scene == scene and window.screen and window.screen.is_animation_playing
+               for window in bpy.context.window_manager.windows)
+
+
+def refresh_scene_sequences(scene, *, synchronous=False):
+    playing = not synchronous and not bpy.app.background and timeline_playing(scene)
     for obj in scene.objects:
-        if obj.type != "POINTCLOUD" or not obj.is_editable or not obj.is_property_set("lichtfeld_sequence"):
+        if obj.type != "POINTCLOUD" or obj.is_runtime_data or not obj.is_editable or not obj.is_property_set("lichtfeld_sequence"):
             continue
         try:
-            set_scene_sample(obj, scene.frame_current)
+            set_scene_sample(obj, scene.frame_current, synchronous=synchronous, playing=playing)
         except (OSError, ValueError, RuntimeError) as error:
-            message = str(error)
-            if obj.get("lichtfeld_sequence_error") != message:
-                obj["lichtfeld_sequence_error"] = message
-                print(f"LichtFeld: {obj.name}: {message}")
+            missing_sample(obj, str(error))
+
+
+def link_samples(obj, sequence):
+    root, frames, end, records = sequence
+    source = obj.lichtfeld_sequence
+    source.directory = str(root)
+    source.end = end
+    for number, record in zip(frames, records, strict=True):
+        item = source.frames.add()
+        item.frame, item.path = number, record["path"]
+        item.sha256, item.byte_count = record["sha256"], str(record["bytes"])
 
 
 def add_to_scene(scene, directory, job):
@@ -142,17 +251,11 @@ def add_to_scene(scene, directory, job):
                      and obj.is_property_set("lichtfeld_sequence")), None)
     if existing is not None:
         return existing
-    (root, frames, end, records), _ = read_sequence(directory)
+    sequence, _ = read_sequence(directory)
     cloud = bpy.data.pointclouds.new("LichtFeld Animation")
     obj = bpy.data.objects.new("LichtFeld Animation", cloud)
     try:
-        source = obj.lichtfeld_sequence
-        source.directory = str(root)
-        source.end = end
-        for number, record in zip(frames, records, strict=True):
-            item = source.frames.add()
-            item.frame, item.path = number, record["path"]
-            item.sha256, item.byte_count = record["sha256"], str(record["bytes"])
+        link_samples(obj, sequence)
         set_scene_sample(obj, scene.frame_current)
         obj.matrix_world = Matrix(source_model_transform(None).tolist())
         obj["lichtfeld_result"] = True
@@ -172,15 +275,12 @@ class Playback:
         self.directory = directory
         self.object = None
         self.displayed = None
-        self.stage = None
         self.frame = None
-        self.cancel = Event()
         self.error = ""
         self.show_source = False
         self.visibility_job = None
         self.visibility_stage = None
         self.live = live
-        self.live_frame = None
         self.future = None if live else ui_runtime.submit(lambda: read_sequence(directory), failure=lambda _: None)
         self.sequence = None
 
@@ -200,19 +300,17 @@ class Playback:
     def sample_index(self, frames, end):
         return sample_index(self.scene.frame_current, frames, end)
 
-    def discard_pending(self):
-        self.cancel.set()
-        if self.stage is not None:
-            self.stage.close()
-            self.stage = None
-
     def close(self):
-        self.discard_pending()
+        if self.future:
+            self.future.cancel()
         self.restore_source()
         obj, self.object = self.object, None
         if obj is not None:
             try:
                 if bpy.data.objects.get(obj.name) == obj:
+                    request = _pending_samples.pop(obj.session_uid, None)
+                    if request:
+                        request.cancel.set()
                     remove_object(obj)
             except ReferenceError:
                 pass
@@ -280,44 +378,25 @@ class Playback:
                     return False
                 self.sequence, self.visibility_job = self.future.result()
                 self.future = None
-            root, frames, end, exports = self.sequence
+                self.attach_cloud(bpy.data.pointclouds.new("LichtFeld Animation Preview"))
+                link_samples(self.object, self.sequence)
+            _, frames, end, _ = self.sequence
             index = self.sample_index(frames, end)
-            if self.frame != index or (self.future is not None and self.cancel.is_set()):
-                self.discard_pending()
-                if self.future is not None:
-                    if not self.future.done():
-                        return self.update_visibility(index)
-                    self.future = None
-                self.frame = index
-            if index is None:
-                return self.update_visibility(index)
-            if self.stage is None and self.future is not None and self.future.done():
-                try:
-                    count, fields = self.future.result()
-                except (OSError, ValueError) as error:
-                    raise ValueError(f"Cannot preview frame {frames[index]}: {error}") from error
-                self.future = None
-                self.stage = ui_runtime.pointcloud_steps(fields, count, "LichtFeld Animation")
-            while self.stage is not None and time.perf_counter() < deadline:
-                try:
-                    next(self.stage)
-                except StopIteration as done:
-                    self.stage = None
-                    self.attach_cloud(done.value)
-                    self.displayed = self.frame
-                    self.update_visibility(index)
-                    return True
-            if self.stage is None and self.future is None and index != self.displayed:
-                record = exports[index]
-                self.cancel = cancel = Event()
-                self.future = ui_runtime.submit(lambda: read_frame(root, record, cancel), failure=lambda _: None)
-            return self.update_visibility(index)
+            self.frame = index
+            playing = timeline_playing(self.scene)
+            set_scene_sample(self.object, self.scene.frame_current, playing=playing)
+            if error := self.object.get("lichtfeld_sequence_error"):
+                raise ValueError(error)
+            loaded_frame = self.object.data.get("lichtfeld_sample_frame")
+            self.displayed = sample_index(loaded_frame, frames, end) if loaded_frame is not None else None
+            return self.update_visibility(index, playing)
         except Exception as error:
             self.error = str(error)
             self.close()
             return True
-    def update_visibility(self, index):
-        hidden = self.show_source or self.visibility_stage is not None or index is None or index != self.displayed
+    def update_visibility(self, index, playing=False):
+        hidden = (self.show_source or self.visibility_stage is not None or index is None
+                  or self.displayed is None or (not playing and index != self.displayed))
         if self.object is not None and self.object.hide_viewport != hidden:
             self.object.hide_viewport = hidden
             return True
@@ -361,10 +440,15 @@ def sync_live(scene, status):
             playback.frame = playback.displayed if status.get("job", {}).get("temporal_training") else status.get("animation_preview")
 
 
-def toggle(scene, root):
+def stop(scene):
     previous = _active.pop(scene.as_pointer(), None)
     if previous:
         previous.close()
+    return previous
+
+
+def toggle(scene, root):
+    previous = stop(scene)
     if previous is None or previous.error:
         _active[scene.as_pointer()] = Playback(scene, root)
 
@@ -402,23 +486,33 @@ def remove_saved_previews():
 
 
 def clear():
+    cancel_samples()
     for preview in _active.values():
         preview.close()
     _active.clear()
 
 
 def loaded():
+    _rendering_scenes.clear()
     for scene in bpy.data.scenes:
         restore_isolation(scene)
+        update_scene_sequences(scene)
     remove_saved_previews()
 
 
 def before_history():
+    cancel_samples()
     for preview in _active.values():
-        preview.discard_pending()
+
         preview.restore_source()
 
 
 def after_history():
     clear()
     loaded()
+
+
+def cancel_samples():
+    for request in _pending_samples.values():
+        request.cancel.set()
+    _pending_samples.clear()

@@ -25,7 +25,7 @@ from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import draw_disclosure, draw_paragraph
 from .session_geometry import source_model_transform
-from .animation_capture import FRAME_MIN, FRAME_MAX
+from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
 from . import rig_mesh_ui
 from . import jobs, preflight, workflow, rig_geometry, rig_path, rig_mesh, rig_edit, rig_analysis, training_options, preview_scene, capture_settings, capture_preview, scene_render, ui_help, portal_ui
@@ -499,6 +499,8 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         update=capture_preview.camera_changed)
     samples: IntProperty(name="Render samples", min=1, max=2147483647, get=scene_render.sample_get, set=scene_render.sample_set)
     iterations: IntProperty(name="Training steps", default=training_options.PROFILES['mrnf']['iterations'], min=4, max=1000000)
+    auto_temporal_steps: BoolProperty(name="Automatic temporal steps", default=True,
+        description="Use 100 steps per captured frame, with a minimum of 6,000")
     enable_eval: BoolProperty(name="Evaluate model", default=False,
                               description="Use reserved views to evaluate the model and keep the best-scoring result")
     eval_interval: IntProperty(name="Save every", default=training_options.PROFILES['mrnf']['eval_steps'][0], min=1, max=100000,
@@ -508,6 +510,8 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     preview_mode: EnumProperty(name="Preview updates", items=[
         ("LIVE", "Live (adaptive)", "Frequent full-quality updates within a 5% capture-time budget"),
         ("PERIODIC", "Periodic", "Use the configured minimum snapshot interval")])
+    wait_for_splat_frames: BoolProperty(name="Wait for Splat Frames",
+        description="Load the exact linked PLY before drawing each frame. Enable for Viewport Render Animation")
     animation_live_preview: BoolProperty(
         name="Show live splat", default=True,
         description="Display the splat being trained for the current animation frame")
@@ -1442,7 +1446,7 @@ class LF_OT_notice(bpy.types.Operator):
         return {"FINISHED"}
 
 
-def capture_job(context, capture):
+def capture_job(context, capture, *, sequence=False, export_only=False):
     """Freeze one capture recipe for dataset runs and single-view RGB tests."""
     settings = context.scene.lichtfeld_training
     prefs = preferences(context)
@@ -1453,6 +1457,14 @@ def capture_job(context, capture):
     directory = Path(preflight.jobs_folder(prefs))
     job_id = uuid.uuid4().hex
     root = directory / job_id
+    animation = None
+    temporal = sequence and not export_only and settings.animation_training == "TEMPORAL"
+    iterations = settings.iterations
+    if sequence:
+        scene = context.scene
+        animation = frame_plan(root, *capture_range(scene, settings), scene.render.fps, scene.render.fps_base)
+        if temporal and settings.auto_temporal_steps:
+            iterations = temporal_step_budget(len(animation["frames"]))
     job = {"schema": SCHEMA, "id": job_id, "root": str(root),
            "backend": str(backend), "blender": bpy.app.binary_path, "dataset_root":str(root/"dataset"),
            "blender_version": bpy.app.version_string,
@@ -1468,18 +1480,22 @@ def capture_job(context, capture):
            "render_settings": render_settings,
            "capture_camera": capture_settings.camera_for(settings),
            **{name: getattr(settings, name) for name in (
-               "iterations", "enable_eval", "eval_interval", "max_points", "sh_degree", "preview_seconds",
+               "enable_eval", "eval_interval", "max_points", "sh_degree", "preview_seconds",
                "preview_points", "preview_sh_degree", "full_preview", "preview_mode", "resolution", "samples", "engine", "cycles_device",
                "strategy", "mask_mode", "use_depth_loss", "use_normal_loss", "depth_loss_weight",
                "normal_loss_weight", "normal_start_fraction", "normal_end_fraction", "reuse_render_data")},
            "optimizer_file": bpy.path.abspath(settings.optimizer_file) if settings.optimizer_file else "",
-           "optimizer": training_options.optimizer_values(settings),
+           "iterations": iterations, "optimizer": training_options.optimizer_values(settings, iterations),
            "optimizer_schedule": {name:getattr(settings,name) for name in ("refine_start","refine_end","growth_end")}}
     job.update(capture_alpha=capture["capture_alpha"], export_mask_sidecars=settings.export_mask_sidecars)
     if region := capture.get("capture_region"):
         job["capture_region"] = region
     if workflow.capture_sequence(settings):
         job["animation_live_preview"] = settings.animation_live_preview
+    if animation:
+        job["animation"] = animation
+    if temporal:
+        job["temporal_training"] = True
     job.update(engine=render_settings['engine'], samples=render_settings['samples'],
                cycles_device=render_settings['device'],
                resolution=max(job['capture_format']['width'], job['capture_format']['height']))
@@ -1550,18 +1566,12 @@ class LF_OT_start(bpy.types.Operator):
                 raise ValueError(" ".join(errors))
             if not export_directory and settings.use_normal_loss and not settings.normal_start_fraction < settings.normal_end_fraction:
                 raise ValueError("Normal supervision start must be before its end")
-            job = capture_job(context, capture)
+            job = capture_job(context, capture, sequence=workflow.capture_sequence(settings),
+                              export_only=bool(export_directory))
             root = Path(job["root"])
             job_id = job["id"]
             if export_directory:
                 job.update(capture_only=True, export_parent=export_directory)
-            if workflow.capture_sequence(settings):
-                from .animation_capture import capture_range, frame_plan
-                scene = context.scene
-                job["animation"] = frame_plan(root, *capture_range(scene, settings),
-                                              scene.render.fps, scene.render.fps_base)
-                if settings.animation_training == "TEMPORAL" and not export_directory:
-                    job["temporal_training"] = True
             if not bpy.app.background:
                 readiness = preflight.cached(context, prefs, capture_only=bool(export_directory), capture=capture)
                 if preflight.issues(readiness):
@@ -1569,6 +1579,8 @@ class LF_OT_start(bpy.types.Operator):
                 job["source_identity"] = readiness["environment"].get("source_identity")
             settings.dataset_job_directory = str(root)
             context.scene["lichtfeld_expected_job"] = job_id
+            if job.get("animation") and not export_directory:
+                context.scene["lichtfeld_auto_add_sequence"] = job_id
             settings.job_directory = str(root)
             ui_runtime.submit(lambda: launch_supervisor(job), failure=lambda error, scene=context.scene: ui_runtime.fail(scene, error))
             settings.running = True
@@ -1947,9 +1959,7 @@ class LF_OT_import_animation(bpy.types.Operator):
         except (OSError, ValueError, RuntimeError) as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
-        playback = animation_preview.current(context.scene)
-        if playback:
-            animation_preview.toggle(context.scene, playback.directory)
+        animation_preview.stop(context.scene)
         context.view_layer.objects.active = obj
         obj.select_set(True)
         return {"FINISHED"}
@@ -2027,6 +2037,8 @@ class LF_OT_retry_animation(bpy.types.Operator):
         def done(state):
             settings.operation_busy = False
             settings.running = state.get("state") not in workflow.TERMINAL
+            if state.get("job_id"):
+                scene["lichtfeld_auto_add_sequence"] = state["job_id"]
 
         def failed(error):
             settings.operation_busy = False
@@ -2206,12 +2218,17 @@ class LF_OT_folder(bpy.types.Operator):
     bl_label = "Open job folder"
     bl_description = "Open the folder in the system file browser; an opening error does not stop capture, training or monitoring"
     dataset: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+    partial: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
 
     def execute(self, context):
         scene = context.scene
         current = ui_runtime.peek(scene)
         path = (current.status.get("export_directory", "") if current else "") if self.dataset else scene.lichtfeld_training.job_directory
         label = "dataset folder" if self.dataset else "job folder"
+        if self.partial:
+            model = current.status.get("partial_model") if current else None
+            path = str(Path(model).parent) if model else ""
+            label = "partial PLY folder"
         if not path:
             self.report({"WARNING"}, "The " + label + " is not available yet")
             return {"CANCELLED"}
@@ -2255,6 +2272,7 @@ class LF_OT_load_job(bpy.types.Operator):
             settings = scene.lichtfeld_training
             settings.attached_session = ""
             settings.job_directory = directory
+            scene.pop("lichtfeld_auto_add_sequence", None)
             ui_runtime.reconnect(scene)
             settings.operation_busy = False
         def failed(error):
@@ -2392,7 +2410,17 @@ def draw_training_controls(setup, settings, wrapped):
     box.use_property_split = True
     box.use_property_decorate = False
 
-    box.prop(settings, "iterations", text="Steps")
+    temporal = workflow.capture_sequence(settings) and settings.animation_training == "TEMPORAL"
+    if temporal:
+        box.prop(settings, "auto_temporal_steps")
+    if temporal and settings.auto_temporal_steps:
+        try:
+            frames = frame_numbers(*capture_range(settings.id_data, settings))
+            box.label(text=f"Steps: {temporal_step_budget(len(frames)):,} · {len(frames):,} captured frames")
+        except ValueError as error:
+            box.label(text=str(error), icon="ERROR")
+    else:
+        box.prop(settings, "iterations", text="Steps")
     box.prop(settings, "max_points", text="Gaussians")
     box.prop(settings, "sh_degree", text="SH degree")
     method = settings.bl_rna.properties['strategy'].enum_items[settings.strategy].name
@@ -3101,6 +3129,8 @@ def saved(_):
 def before_save(_):
     from . import animation_preview
     animation_preview.clear()
+    for scene in bpy.data.scenes:
+        animation_preview.refresh_scene_sequences(scene, synchronous=True)
 
 
 @persistent
@@ -3127,11 +3157,11 @@ def unloading(_):
 def loaded(_):
     from . import animation_preview
 
-    animation_preview.loaded()
     capture_preview.clear_camera_indices()
     capture_preview.clear_test_viewers()
     preflight.clear()
     ui_runtime.clear()
+    animation_preview.loaded()
     capture_preview.clear_pending()
     _imported.clear()
     source = bpy.data.filepath
@@ -3187,6 +3217,10 @@ def register():
     bpy.utils.register_class(animation_preview.SequenceSource)
     bpy.types.Object.lichtfeld_sequence = PointerProperty(type=animation_preview.SequenceSource)
     bpy.app.handlers.frame_change_pre.append(animation_preview.update_scene_sequences)
+    bpy.types.VIEW3D_MT_view.append(animation_preview.draw_view_options)
+    bpy.app.handlers.render_init.append(animation_preview.render_started)
+    bpy.app.handlers.render_complete.append(animation_preview.render_finished)
+    bpy.app.handlers.render_cancel.append(animation_preview.render_finished)
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.WindowManager.lichtfeld_panels = PointerProperty(type=LichtFeldPanelState)
@@ -3211,6 +3245,10 @@ def register():
 def unregister():
     from . import animation_preview
     bpy.app.handlers.frame_change_pre.remove(animation_preview.update_scene_sequences)
+    bpy.types.VIEW3D_MT_view.remove(animation_preview.draw_view_options)
+    bpy.app.handlers.render_init.remove(animation_preview.render_started)
+    bpy.app.handlers.render_complete.remove(animation_preview.render_finished)
+    bpy.app.handlers.render_cancel.remove(animation_preview.render_finished)
     del bpy.types.Object.lichtfeld_sequence
     bpy.utils.unregister_class(animation_preview.SequenceSource)
     bpy.utils.unregister_class(animation_preview.SequenceFrame)

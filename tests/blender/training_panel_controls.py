@@ -92,12 +92,12 @@ with patch.object(ext.ui_runtime,'peek',return_value=binding),patch.object(ext.u
         ('training animation', True, 'Stop training'),
         ('exporting dataset', True, 'Stop export'),
     ):
-        status.update(state=phase, job={'id':'fixture', 'animation':animation},
+        status.update(state=phase, job={'id':'fixture', 'animation':{'frames':[{'frame':1}]} if animation else None},
                       capture={'done':5, 'total':12}, capture_ordinal=0)
         layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
         assert ('lichtfeld.training_command', expected, True) in layout.records
         if animation and phase=='rendering':
-            assert ('progress', 'Views rendered 5 / 12', True) in layout.records
+            assert ('progress', 'Frame 1 (1/1) · Views rendered 5 / 12', True) in layout.records
 print('SNAPSHOT_STAGING_NEVER_TOGGLES_CONTROLS_AND_READONLY_PRESERVED_PASS',flush=True)
 s.job_directory='';s.attached_session='';ext.ui_runtime.clear()
 

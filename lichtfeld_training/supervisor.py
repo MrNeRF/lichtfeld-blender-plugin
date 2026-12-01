@@ -559,10 +559,20 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
                     if deadline is not None and time.monotonic() >= deadline:
                         raise InterruptedError("Studio timed out while stopping temporal training.")
                     time.sleep(.15)
-                if deadline is not None:
-                    raise InterruptedError("Temporal training stopped. Restart to train the whole sequence again.")
+                runtime = read_json(root / "runtime.json", {}) if training else {}
                 if child.returncode:
-                    raise RuntimeError(f"LichtFeld exited with code {child.returncode}. See training.log.")
+                    if deadline is None:
+                        raise RuntimeError(f"LichtFeld exited with code {child.returncode}. See training.log.")
+                    if runtime.get("error"):
+                        raise RuntimeError(runtime["error"])
+                    if runtime.get("terminal_state") != "stopped":
+                        raise InterruptedError("Temporal training stopped. Restart to train the whole sequence again.")
+                if training:
+                    if runtime.get("job_id") != job["id"]:
+                        raise RuntimeError("The trainer did not report an outcome for this job.")
+                    if runtime.get("error"):
+                        raise RuntimeError(runtime["error"])
+                    return verified_training_outcome(runtime)
             finally:
                 stop_child(child)
     if receipt.exists():
@@ -573,13 +583,29 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
             destination = root / ("output-" + uuid.uuid4().hex)
         command = training_command({**job, "dataset_root": root / "sequence.json"},
                                    Path(__file__).with_name("backend_hook.py"), output=destination)
-        run(command, "training animation")
+        (root / "runtime.json").unlink(missing_ok=True)
+        if run(command, "training animation") == "stopped":
+            partial = destination / "temporal-partial.ply"
+            saved = partial.is_file() and partial.stat().st_size > 0
+            state("stopped", message=("Training stopped. Saved " + partial.name if saved else "Training stopped."),
+                  partial_model=str(partial) if saved else "")
+            return
         model = destination / "temporal.ply"
         atomic_json(receipt, {"path": model.relative_to(root).as_posix(), "bytes": model.stat().st_size,
                               "sha256": digest(model)})
     output = root / "splats"
     expected = [f"frame_{i:06d}.ply" for i in range(len(frames))]
     if output.exists() or output.is_symlink():
+        records = read_dataset_json(root / "animation-results.json", {})
+        if (not output.is_symlink() and output.is_dir() and set(records) == {Path(name).stem for name in expected}
+                and read_dataset_json(output / "sequence.json", {}).get("frames") == expected):
+            for name in expected:
+                record = records[Path(name).stem]
+                if Path(record["path"]) != output.resolve() / name:
+                    raise ValueError("Saved playback record does not match the output folder")
+                verify_artifact(root, {**record, "path": f"splats/{name}"})
+            state("completed", sequence_frames=len(frames), export_directory=str(output))
+            return
         raise FileExistsError(f"Playback destination already exists: {output}. Move it aside and retry conversion.")
     with tempfile.TemporaryDirectory(prefix="conversion-", dir=root) as staging:
         converted = Path(staging) / "splats"
@@ -588,14 +614,15 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
         if read_dataset_json(converted / "sequence.json")["frames"] != expected:
             raise ValueError("Converted sequence does not match the captured frame times")
         records = {}
+        output_root = output.resolve()
         for name in expected:
             if cancelled():
                 raise InterruptedError("Conversion stopped. The trained model is available for retry.")
             heartbeat()
             path = converted / name
-            records[path.stem] = {"path": str(output / name), "bytes": path.stat().st_size, "sha256": digest(path)}
+            records[path.stem] = {"path": str(output_root / name), "bytes": path.stat().st_size, "sha256": digest(path)}
+        atomic_json(root / "animation-results.json", records)
         converted.rename(output)
-    atomic_json(root / "animation-results.json", records)
     state("completed", sequence_frames=len(frames), export_directory=str(output))
 
 

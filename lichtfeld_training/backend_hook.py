@@ -299,7 +299,7 @@ class TrainingBridge:
         except Exception as error:
             self.error = str(error)
             self.publish('failed')
-            if not self.preview_only:
+            if not self.preview_only or self.job.get("temporal_training"):
                 lf.session().request_stop()
 
     def on_step(self, hook):
@@ -375,7 +375,7 @@ class TrainingBridge:
             if time.monotonic() - self.last_status >= 0.5:
                 self.publish("stopping" if self.stopped else "training")
         except Exception as error:
-            if self.preview_only:
+            if self.preview_only and not self.job.get("temporal_training"):
                 self.preview_error = str(error)
                 self.publish("training")
             else:

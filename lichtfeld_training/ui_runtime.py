@@ -130,12 +130,15 @@ def build(scene, frame, key):
                                            "LichtFeld prepared snapshot", cloud)
         job = frame["job"]
         existing = scene.lichtfeld_training.result_object
+        if existing and existing.is_property_set("lichtfeld_sequence"):
+            existing = None
         previous_result = existing if existing and existing.get("lichtfeld_job_id") != job["id"] else None
         if previous_result:
             existing = None
         if existing is None:
             for index, obj in enumerate(object_steps(scene.objects)):
-                if obj.get("lichtfeld_job_id") == job["id"] and len(obj.users_scene) == 1:
+                if (obj.get("lichtfeld_job_id") == job["id"] and len(obj.users_scene) == 1
+                        and not obj.is_property_set("lichtfeld_sequence")):
                     existing = obj
                     break
                 if index % 50 == 0:
@@ -240,6 +243,7 @@ class Binding:
         animation_preview.sync_live(scene, status)
         job = status.get("job", {})
         if (phase == "completed" and status.get("sequence_frames") and job.get("animation")
+                and job["id"] == scene.get("lichtfeld_auto_add_sequence")
                 and not self.reader.external and not job.get("capture_only")
                 and job["id"] != self.sequence_import_attempt and job["id"] != scene.get("lichtfeld_linked_sequence_job")):
             self.sequence_import_attempt = job["id"]
@@ -276,7 +280,7 @@ class Binding:
         if best:
             label = "Best evaluated" if best.get("score") else "Last/final valid"
             details.append(f"{label} snapshot: step {counter(best.get('iteration')):,}")
-        if settings.result_object:
+        if settings.result_object and not settings.result_object.is_property_set("lichtfeld_sequence"):
             details.append(f"Shown: step {counter(settings.result_object.get('lichtfeld_iteration', 0)):,}")
             shown = counter(settings.result_object.get("lichtfeld_count", 0))
             available = counter((best or {}).get("count", 0) if phase in {"completed", "stopped", "failed"}
@@ -460,7 +464,7 @@ def reset_for_new_training(scene):
             from .session_cameras import remove_steps
             yield from remove_steps(scene)
             for obj in scene.objects:
-                if obj.get("lichtfeld_result"):
+                if obj.get("lichtfeld_result") and not obj.is_property_set("lichtfeld_sequence"):
                     for layer in scene.view_layers:
                         set_hidden(obj, True, layer)
                 yield

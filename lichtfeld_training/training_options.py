@@ -30,11 +30,13 @@ LABELS = {
 }
 
 
-def optimizer_values(settings):
+def optimizer_values(settings, iterations=None):
+    if iterations is None:
+        iterations = settings.iterations
     result = {name: getattr(settings, name) for name in FIELDS}
-    result.update(start_refine=round(settings.iterations*settings.refine_start),
-                  stop_refine=max(1, round(settings.iterations*settings.refine_end)),
-                  grow_until_iter=max(1, round(settings.iterations*settings.growth_end)),
+    result.update(start_refine=round(iterations*settings.refine_start),
+                  stop_refine=max(1, round(iterations*settings.refine_end)),
+                  grow_until_iter=max(1, round(iterations*settings.growth_end)),
                   keep_all_checkpoints=settings.keep_all_checkpoints)
     return result
 

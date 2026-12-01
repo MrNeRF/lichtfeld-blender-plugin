@@ -23,6 +23,10 @@ M[:3,:3]=[[0,0,1],[0,1,0],[-1,0,0]];geometry['model_to_data']=M.tolist()
 D=np.array(g.FLIP);point=np.array([2.,3.,11.,1.])
 frame={'count':1,'record':{'id':'asymmetric','iteration':1,'kind':'preview'},'job':{'id':'session:fixture','sources':[]},'transport':'fixture','geometry':geometry,'geometry_revision':'fixture','data':[('position','FLOAT_VECTOR','vector',(D@point)[:3].astype(np.float32))]}
 key=ext.ui_runtime.scene_key(scene)
+empty_camera_frame = {**frame, 'geometry': {**geometry, 'cameras': []}, 'geometry_revision': 'no-frusta'}
+for _ in ext.ui_runtime.build(scene, empty_camera_frame, key): pass
+assert len(s.result_object.data.points) == 1 and s.session_camera_count == 0
+np.testing.assert_allclose(s.result_object.matrix_world, D@M)
 for _ in ext.ui_runtime.build(scene,frame,key):pass
 np.testing.assert_allclose(s.result_object.matrix_world,D@M)
 collections=[c for c in scene.collection.children if c.get('lichtfeld_session_cameras')]
