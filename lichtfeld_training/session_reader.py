@@ -351,9 +351,6 @@ class Observer:
                         if isinstance(child_runtime, dict):
                             step, steps = child_runtime.get("iteration"), child_runtime.get("iterations")
                             if type(step) is int and type(steps) is int and 0 <= step <= steps and steps > 0:
-                                reported = snapshot.get("animation_step")
-                                if snapshot.get("animation_steps") == steps and type(reported) is int and step < reported <= steps:
-                                    step = reported
                                 snapshot.update(animation_step=step, animation_steps=steps)
                             if child_runtime.get("state") == "failed" and child_runtime.get("error"):
                                 snapshot["preview_error"] = child_runtime["error"]

@@ -9,7 +9,7 @@ import bpy
 from . import jobs,ui_runtime,training_options,capture_settings,capture_preview,scene_render
 from .visibility import is_hidden,object_steps
 from . import workflow
-from .animation_capture import capture_range, frame_numbers
+from .animation_capture import capture_range, frame_numbers, validate_temporal_capture
 _cache={}
 _environment={}
 _pending={}
@@ -140,7 +140,7 @@ def signature(context):
   tuple(row.collection.session_uid if row.collection else None for row in getattr(s,'capture_collections',())),
   context.scene.frame_current,
   (*capture_range(context.scene,s),
-   context.scene.render.fps, context.scene.render.fps_base) if workflow.capture_sequence(s) else None,
+   context.scene.render.fps, context.scene.render.fps_base, s.animation_training, s.enable_eval) if workflow.capture_sequence(s) else None,
   tuple(obj.as_pointer() for obj in capture_helpers(s)),
   bpy.data.filepath,bpy.data.is_dirty,_save_generation,capture_settings.signature(context.scene,s),scene_render.signature(context.scene),
   tuple(sorted(obj.as_pointer() for obj in selection_objects(context))) if s.scope=="SELECTION" else (),
@@ -161,7 +161,9 @@ def invalidate(scene=None):
  _next=0
 
 def environment(prefs,force=False,capture_only=False):
- key=(bpy.path.abspath(prefs.backend_path),jobs_folder(prefs),bpy.data.filepath,not capture_only)
+ s=bpy.context.scene.lichtfeld_training
+ temporal=not capture_only and workflow.capture_sequence(s) and s.animation_training=="TEMPORAL"
+ key=(bpy.path.abspath(prefs.backend_path),jobs_folder(prefs),bpy.data.filepath,not capture_only,temporal)
  current=_environment.get(key,{})
  known=next((value for candidate,value in _environment.items() if key[0] and candidate[0]==key[0]
              and candidate[3] and value.get('backend') and value.get('backend_identity')),None)
@@ -182,7 +184,7 @@ def environment(prefs,force=False,capture_only=False):
   def fail(error):done({'ok':False,'message':str(error),'backend':False,'folder':False})
   version=known.get('backend_version') if known and not force else None
   identity=known.get('backend_identity') if known and not force else None
-  ui_runtime.submit(lambda:jobs.check_environment(*key,backend_version=version,backend_identity=identity),done,fail)
+  ui_runtime.submit(lambda:jobs.check_environment(*key[:4],temporal=temporal,backend_version=version,backend_identity=identity),done,fail)
  return current if current.get('generation') == _save_generation else {**current,'backend':known_backend or bool(current.get('backend')),'ok':False,'message':'Checking installation and job folder…','checking':True}
 
 def camera_checks(context, *, single_render=False, poses=False, inspect=None):
@@ -229,8 +231,7 @@ def collect(context,capture_only=False,*,single_render=False):
   if not single_render and workflow.capture_sequence(s):
    frames = frame_numbers(*capture_range(context.scene,s))
    if not capture_only and s.animation_training == "TEMPORAL":
-    if len(frames) < 2: errors.append("Temporal training requires at least two captured frames.")
-    if s.enable_eval: errors.append("Turn off Evaluate model for temporal training.")
+    validate_temporal_capture(len(frames), context.scene.render.fps / context.scene.render.fps_base / s.animation_step, s.enable_eval)
  except (ValueError,KeyError) as error:errors.append(str(error))
  for obj in object_steps(capture_objects(context)):
   if is_surface(obj, helpers):

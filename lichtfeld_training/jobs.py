@@ -200,7 +200,7 @@ def open_folder(path):
         subprocess.Popen(["open" if os.sys.platform == "darwin" else "xdg-open", path])
 
 
-def check_environment(backend, directory, source="", require_backend=True, *, backend_version=None, backend_identity=None):
+def check_environment(backend, directory, source="", require_backend=True, *, backend_version=None, backend_identity=None, temporal=False):
     if require_backend and not backend:
         return {"ok":False,"backend":False,"folder":False,"message":"Choose the LichtFeld executable in Settings."}
     identity = None
@@ -208,6 +208,11 @@ def check_environment(backend, directory, source="", require_backend=True, *, ba
         info = Path(backend).stat()
         identity = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
         version = backend_version if backend_version is not None and identity == backend_identity else verify_backend(backend)
+        if temporal:
+            probe = subprocess.run([backend, "convert", "--capabilities"], capture_output=True, timeout=30,
+                                   creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            if probe.returncode or not {b"temporal-training-v1", b"temporal-ply-sequence-v1"}.issubset(probe.stdout.splitlines()):
+                raise ValueError("Choose a Studio build with temporal training and PLY sequence conversion, or use Independent frames.")
         info = Path(backend).stat()
         if identity != [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]:
             raise ValueError("LichtFeld Studio changed during verification. Check the installation again.")

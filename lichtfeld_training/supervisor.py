@@ -10,13 +10,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import uuid
 
 from jobs import release_source, captured_dataset, check_environment
-from animation_capture import write_sequence
+from animation_capture import validate_temporal_capture, write_sequence
 from job_control import stop_requested, claim_training_start
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, training_config, training_command, verify_artifact, digest, verified_training_outcome
 from render_devices import arguments as render_arguments
@@ -411,8 +412,9 @@ def export_animation(job, state, heartbeat, cancelled):
                 if metadata.get("frame") != entry["frame"]:
                     raise ValueError("Saved dataset belongs to a different frame")
             except (OSError, ValueError) as error:
-                print(f"Re-exporting frame {entry['frame']}. Any existing files in {path} are retained.\n"
-                      f"{error}", file=sys.stderr, flush=True)
+                if path.exists():
+                    raise ValueError(f"Existing exported frame {entry['frame']} was modified. Move {path} aside "
+                                     "and retry to replace it.") from error
             else:
                 continue
         exported = export_captured_dataset({"root": entry["capture"], "export_parent": str(destination)},
@@ -430,16 +432,14 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
     plan = job["animation"]
     frames = plan["frames"]
     if job.get("temporal_training"):
-        if job.get("enable_eval") or len(frames) < 2 or not 1 <= plan["fps"] <= 240:
-            raise ValueError("Temporal training requires at least two frames, 1-240 sampled FPS and evaluation disabled")
-        probe = subprocess.run([job["backend"], "convert", "--capabilities"], capture_output=True,
-                               text=True, timeout=30, **process_options())
-        if probe.returncode or not {"temporal-training-v1", "temporal-ply-sequence-v1"}.issubset(probe.stdout.splitlines()):
-            raise ValueError("Update LichtFeld Studio to train temporal splats and convert them for Blender playback")
+        validate_temporal_capture(len(frames), plan["fps"], job.get("enable_eval"))
     retry = source is None
     if not retry:
         state("preparing capture", message=f"Preparing {len(frames)} frames",
               animation_retry=True, capture_pending=True)
+    if retry and job.get("temporal_training") and (root / "temporal-result.json").is_file():
+        run_temporal_animation(job, state, heartbeat, cancelled)
+        return
     if retry and job.get("capture_staging_file"):
         frozen = Path(job["capture_staging_file"])
         if frozen.is_file():
@@ -501,6 +501,7 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
                                   preview_job=job if job.get("animation_live_preview", True) else None,
                                   progress=lambda frame, current, total, step, steps, preview: state(
                                       "training animation", message=f"Training frame {frame} ({current}/{total} this run)",
+                                      animation_run_index=current, animation_run_count=total,
                                       animation_step=step, animation_steps=steps,
                                       animation_preview=preview))
     if len(results) != len(frames):
@@ -535,38 +536,65 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
     env = backend_environment(root, job["backend"])
     env["LFS_BLENDER_JOB"] = str(root / "job.json")
     env["LFS_BLENDER_TEMPORAL"] = "1"
-    command = training_command({**job, "dataset_root": root / "sequence.json"},
-                               Path(__file__).with_name("backend_hook.py"))
+    receipt = root / "temporal-result.json"
     def run(args, phase):
+        training = phase == "training animation"
+        options = batch_process_options() if training else process_options()
         with (root / "training.log").open("ab") as log:
+            if cancelled():
+                raise InterruptedError("Temporal animation stopped")
             child = subprocess.Popen(args, cwd=Path(job["backend"]).parent, env=env, stdout=log,
-                                     stderr=subprocess.STDOUT, **process_options())
+                                     stderr=subprocess.STDOUT, **options)
             try:
                 state(phase, backend_pid=child.pid, capture_pending=False)
+                deadline = None
                 while child.poll() is None:
                     heartbeat()
-                    if cancelled():
-                        raise InterruptedError("Temporal animation stopped")
+                    if cancelled() and deadline is None:
+                        if not training:
+                            raise InterruptedError("Conversion stopped. The trained model is available for retry.")
+                        if not interrupt_batch(child):
+                            raise InterruptedError("Could not signal Studio. Restart temporal training to try again.")
+                        deadline = time.monotonic() + 60
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise InterruptedError("Studio timed out while stopping temporal training.")
                     time.sleep(.15)
+                if deadline is not None:
+                    raise InterruptedError("Temporal training stopped. Restart to train the whole sequence again.")
                 if child.returncode:
                     raise RuntimeError(f"LichtFeld exited with code {child.returncode}. See training.log.")
             finally:
                 stop_child(child)
-    run(command, "training animation")
-    model = root / "output" / "temporal.ply"
-    if not model.is_file():
-        raise ValueError("Studio did not export the temporal model")
+    if receipt.exists():
+        model = verify_artifact(root, read_json(receipt))
+    else:
+        destination = root / "output"
+        if destination.exists() and any(destination.iterdir()):
+            destination = root / ("output-" + uuid.uuid4().hex)
+        command = training_command({**job, "dataset_root": root / "sequence.json"},
+                                   Path(__file__).with_name("backend_hook.py"), output=destination)
+        run(command, "training animation")
+        model = destination / "temporal.ply"
+        atomic_json(receipt, {"path": model.relative_to(root).as_posix(), "bytes": model.stat().st_size,
+                              "sha256": digest(model)})
     output = root / "splats"
-    run([job["backend"], "convert", str(model), "-o", str(output), "-f", "ply",
-         "--sequence-fps", str(plan["fps"])], "converting animation")
-    names = read_dataset_json(output / "sequence.json")["frames"]
-    if names != [f"frame_{i:06d}.ply" for i in range(len(frames))]:
-        raise ValueError("Converted sequence does not match the captured frame times")
-    records = {}
-    for name in names:
-        path = output / name
-        records[path.stem] = {"path": str(path), "bytes": path.stat().st_size, "sha256": digest(path)}
-    write_sequence(output, plan, names, "ply")
+    expected = [f"frame_{i:06d}.ply" for i in range(len(frames))]
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(f"Playback destination already exists: {output}. Move it aside and retry conversion.")
+    with tempfile.TemporaryDirectory(prefix="conversion-", dir=root) as staging:
+        converted = Path(staging) / "splats"
+        run([job["backend"], "convert", str(model), "-o", str(converted), "-f", "ply",
+             "--sequence-fps", str(plan["fps"])], "converting animation")
+        if read_dataset_json(converted / "sequence.json")["frames"] != expected:
+            raise ValueError("Converted sequence does not match the captured frame times")
+        records = {}
+        for name in expected:
+            if cancelled():
+                raise InterruptedError("Conversion stopped. The trained model is available for retry.")
+            heartbeat()
+            path = converted / name
+            records[path.stem] = {"path": str(output / name), "bytes": path.stat().st_size, "sha256": digest(path)}
+        converted.rename(output)
     atomic_json(root / "animation-results.json", records)
     state("completed", sequence_frames=len(frames), export_directory=str(output))
 
@@ -610,6 +638,8 @@ def supervise(job_path, *, retry_animation=False):
         nonlocal animation_retry, capture_pending
         animation_retry = values.pop("animation_retry", animation_retry)
         capture_pending = values.pop("capture_pending", capture_pending)
+        if job.get("temporal_training") and phase in {"failed", "stopped"}:
+            values["conversion_pending"] = (root / "temporal-result.json").is_file()
         if job.get("animation") and not capture_pending and phase in {"completed", "stopped", "failed"}:
             try:
                 filename = "animation-exports.json" if job.get("capture_only") else "animation-results.json"
@@ -652,7 +682,7 @@ def supervise(job_path, *, retry_animation=False):
         if not job.get("capture_only"):
             state("validating backend")
             checked = check_environment(job["backend"], str(root.parent),
-                                        backend_version=job.get("backend_version"),
+                                        **({"temporal": True} if job.get("temporal_training") else {}), backend_version=job.get("backend_version"),
                                         backend_identity=job.get("backend_identity"))
             if not checked.get("ok"):
                 raise ValueError(checked.get("message", "Could not verify LichtFeld Studio"))
@@ -661,6 +691,8 @@ def supervise(job_path, *, retry_animation=False):
             atomic_json(root / "backend.json", {"executable": job["backend"], "version": checked.get("backend_version"),
                                                "profile_baseline": "23fb4b466"})
         if retry_animation:
+            if job.get("temporal_training"):
+                (root / "startup.claim").unlink(missing_ok=True)
             supervise_animation(job, None, state, heartbeat, stop)
             return
         if job.get("reuse_dataset"):
@@ -707,7 +739,7 @@ def supervise(job_path, *, retry_animation=False):
             return
         state("starting")
         environment_check = check_environment(job["backend"], str(root.parent),
-                                              backend_version=job.get("backend_version"),
+                                              **({"temporal": True} if job.get("temporal_training") else {}), backend_version=job.get("backend_version"),
                                               backend_identity=job.get("backend_identity"))
         if not environment_check.get("ok"):
             raise ValueError(environment_check.get("message", "Could not verify LichtFeld Studio"))

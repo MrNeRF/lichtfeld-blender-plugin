@@ -155,13 +155,14 @@ class AnimationBatchRecoveryTest(unittest.TestCase):
                 return None, None, path, {"frame": 3}
 
             with patch.object(jobs, "export_captured_dataset", side_effect=publish), \
-                    patch.object(supervisor, "captured_dataset", side_effect=validate), \
-                    patch("sys.stderr", new_callable=io.StringIO) as log:
-                for _ in range(2):
+                    patch.object(supervisor, "captured_dataset", side_effect=validate):
+                supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
+                with self.assertRaisesRegex(ValueError, "Move .* aside"):
                     supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
+                self.assertEqual(len(published), 2)
+                (target / "0").rename(target / "retained")
+                supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
 
-            self.assertIn("Re-exporting frame 1", log.getvalue())
-            self.assertIn("are retained", log.getvalue())
             assert published == [entry["capture"] for entry in plan["frames"]] + [plan["frames"][0]["capture"]]
             sequence = core.read_json(target / "sequence.json")
             assert sequence["end"] == 4

@@ -34,6 +34,15 @@ def frame_numbers(start, end, step):
     return frames
 
 
+def validate_temporal_capture(count, fps, evaluation):
+    if count < 2:
+        raise ValueError("Temporal training requires at least two captured frames.")
+    if not 1 <= fps <= 240:
+        raise ValueError("Temporal playback requires 1-240 sampled FPS. Adjust the frame step or scene frame rate.")
+    if evaluation:
+        raise ValueError("Turn off Evaluate model for temporal training.")
+
+
 def frame_plan(root, start, end, step, fps, fps_base):
     frames = frame_numbers(start, end, step)
     try:

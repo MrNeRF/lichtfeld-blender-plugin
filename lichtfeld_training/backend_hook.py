@@ -91,7 +91,7 @@ class TrainingBridge:
         self.error = ""
         self.paused = False
         self.stopped = False
-        self.previews_enabled = True
+        self.previews_enabled = not job.get("temporal_training") or job.get("animation_live_preview", True)
         self.preview_history = []
         self.iteration = job.get('resume_iteration', 0) if job.get('resume') else 0
         self.supervision_checked = False
@@ -303,8 +303,6 @@ class TrainingBridge:
                 lf.session().request_stop()
 
     def on_step(self, hook):
-        if self.preview_only and self.error:
-            return
         try:
             self.check_hook_api(hook)
             self.iteration = hook["iteration"]
@@ -377,9 +375,12 @@ class TrainingBridge:
             if time.monotonic() - self.last_status >= 0.5:
                 self.publish("stopping" if self.stopped else "training")
         except Exception as error:
-            self.error = str(error)
-            self.publish("failed")
-            if not self.preview_only:
+            if self.preview_only:
+                self.preview_error = str(error)
+                self.publish("training")
+            else:
+                self.error = str(error)
+                self.publish("failed")
                 lf.session().request_stop()
 
     def on_end(self, hook):

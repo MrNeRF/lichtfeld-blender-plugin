@@ -26,11 +26,33 @@ In **Capture / Train**, choose **Capture and train** or **Generate dataset only*
 
 Blender creates one calibrated dataset per sampled frame from the saved scene. The panel shows the current frame and how many of its camera views have rendered. **Stop capture** preserves each completed dataset. **Resume capture** uses the frozen scene for the remaining frames.
 
-LichtFeld Studio trains the datasets as a batch. The panel shows the current frame and, when available, its training steps. **Show live splat** in **Live preview** displays snapshots of the model as that frame trains. Use **Show source** to inspect the original scene. **Stop training** asks Studio to stop and report finished frames. **Retry unfinished frames** reuses the datasets and any confirmed PLYs. When the job finishes, **Open splat sequence** opens the PLY files and `sequence.json`, which maps each file to its Blender frame and time. Check framing and Render test operate on the current frame. A Capture region is frozen when the job starts, so position it to contain the subject throughout the range.
+LichtFeld Studio trains the datasets as a batch. The panel shows the current frame and, when available, its training steps. **Show live splat** in **Live preview** displays snapshots of the model as that frame trains. Use **Show source** to inspect the original scene. For independent frames, **Stop training** asks Studio to stop and report finished frames. **Retry unfinished frames** reuses the datasets and any confirmed PLYs. When the job finishes, **Open splat sequence** opens the PLY files and `sequence.json`, which maps each file to its Blender frame and time. Check framing and Render test operate on the current frame. A Capture region is frozen when the job starts, so position it to contain the subject throughout the range.
 
 For an image dataset sequence, choose **Generate dataset only** and select the export folder. Blender exports one reusable dataset per sampled frame and writes `sequence.json` with the frame and time mapping. This mode works without a configured LichtFeld Studio executable.
 
 When the job finishes, choose **Preview animation** and scrub the Blender timeline. The preview hides other geometry in the job's capture view layer. Use **Show source** and **Show splat** to compare them, and choose Material Preview to inspect the splat appearance. Each sample holds until the next, and the last holds through the configured end frame. The panel shows which sample is loading or visible. **Stop preview** or saving the scene restores source visibility and removes the temporary viewport object.
+
+
+### Train one animated splat
+
+In **Capture**, choose **Frame range**, set the range and frame step, and select
+**Temporal 4DGS** under **Animation training**. Turn off **Evaluate model** and
+select a Studio build that supports temporal training and PLY sequence conversion.
+Use at least two sampled frames at an effective rate of 1–240 FPS. The trainer
+uses fixed camera calibration and appearance. Its iteration budget applies to
+the entire animation. **Independent frames** keeps the separate per-frame jobs.
+
+During temporal training the panel reports the sampled frame. The live splat
+shows the pose at the time of its snapshot, so the frame can jump between updates.
+The job retains the animated model in `output/temporal.ply`. Studio also samples
+it into the job's `splats` folder for Blender timeline playback. In-between
+Blender frames hold the preceding sampled frame.
+
+**Show live splat** controls whether Blender requests and displays snapshots. The panel labels the training step and the Blender timeline frame shown. Camera calibration and appearance correction are fixed during optimization. Blender exports the evaluated camera poses for each capture time.
+
+To load the converted folder through Studio’s sequencer MCP command, pass the FPS from its sequence manifest.
+
+Stopping temporal training asks Studio to finalize its current work. **Restart temporal training** uses the saved captures and starts a fresh optimization. After training succeeds, **Retry conversion** checks the saved model and rebuilds the playback frames. The viewport preview is temporary. Keep the job directory to reopen the sequence after saving a Blender project.
 
 ## Choose an operation
 
@@ -283,19 +305,3 @@ Interrupted representation downloads can resume when the Portal provides the sam
 You can browse and import with the LichtFeld Studio window closed. Import uses Studio's native converter and requires a working CUDA-capable GPU. Before downloading, the extension checks that Studio's converter can export the project's visible splats. The converter combines the project's visible splats and their transforms into one Gaussian object; existing Blender objects and training results remain. The native Gaussian attributes, including the published SH detail, are retained. The current Blender scene's display transform remains in effect. Environment and project cameras are not imported. Enabled crops are applied to their source splats before merging; they are not imported as editable Blender objects. External RAD sources are included at full detail and must be accessible to LichtFeld Studio and fit in memory. Imported assets use Blender's Z-up convention, matching LichtFeld Studio's native PLY drag-out into Blender. This generic orientation differs from returning a Blender-origin training result to its original capture scene.
 
 The Portal account is shared with LichtFeld Studio. **Sign out** removes that shared connection; imported objects remain in Blender. Offline sign-out only removes the local credentials and makes no network requests. Account controls are also available in the extension preferences. Use **Clear Portal cache** in the extension settings to remove retained downloads and thumbnails; files in use by another import are kept. Imported objects and training jobs are unaffected. Upload, automatic synchronization and installation from LichtFeld Studio are not part of this first integration.
-
-
-### Train one animated splat
-
-In **Capture**, choose **Frame range**, set the range and frame step, and select
-**Temporal 4DGS** under **Animation training**. Turn off **Evaluate model** and
-select a Studio build that supports temporal training and PLY sequence conversion.
-Use at least two sampled frames at an effective rate of 1–240 FPS. The trainer
-uses fixed camera calibration and appearance. Its iteration budget applies to
-the entire animation. **Independent frames** keeps the separate per-frame jobs.
-
-During temporal training the panel reports the sampled frame. The live splat
-shows the pose at the time of its snapshot, so the frame can jump between updates.
-The job retains the animated model in `output/temporal.ply`. Studio also samples
-it into the job's `splats` folder for Blender timeline playback. In-between
-Blender frames hold the preceding sampled frame.

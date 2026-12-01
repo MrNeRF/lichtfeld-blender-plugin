@@ -43,7 +43,7 @@ def actions(state, external=False, result=False, best=False, checkpoint=False, b
  state=phase(state)
  return {
   'pause':not external and control and state in TRAINING_PHASES,
-  'stop':not external and control and state in CAPTURE_PHASES|STARTUP_PHASES|TRAINING_PHASES|{'training animation'},
+  'stop':not external and control and state in CAPTURE_PHASES|STARTUP_PHASES|TRAINING_PHASES|{'training animation','converting animation'},
   'previews':not external and control and state in TRAINING_PHASES,
   'import':not busy and not external and best,
   'compare':not busy and result,

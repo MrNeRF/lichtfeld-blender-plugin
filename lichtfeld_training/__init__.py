@@ -1106,7 +1106,8 @@ def prepare_supervisor(job):
     elif job.get('capture_only'):
         jobs.check_export_destination(job)
     else:
-        environment = jobs.check_environment(job.get("backend", ""), str(root.parent))
+        environment = jobs.check_environment(job.get("backend", ""), str(root.parent),
+                                             **({"temporal": True} if job.get("temporal_training") else {}))
         if not environment.get("ok"):
             raise ValueError(environment.get("message", "Could not verify LichtFeld Studio"))
         job["backend_version"] = environment.get("backend_version")
@@ -1963,8 +1964,8 @@ class LF_OT_preview_animation(bpy.types.Operator):
 
 class LF_OT_retry_animation(bpy.types.Operator):
     bl_idname = "lichtfeld.retry_animation"
-    bl_label = "Retry unfinished frames"
-    bl_description = "Reuse the captured datasets and the splats already saved by the animation job"
+    bl_label = "Retry animation job"
+    bl_description = "Reuse completed captures and results. An interrupted temporal optimization restarts from the beginning"
 
     @classmethod
     def poll(cls, context):
@@ -2517,7 +2518,8 @@ def draw_capture_sources(box, context, settings):
             box.prop(settings, "animation_start")
             box.prop(settings, "animation_end")
         box.prop(settings, "animation_step")
-        box.prop(settings, "animation_training")
+        if not workflow.capture_only(settings):
+            box.prop(settings, "animation_training")
     else:
         box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
 

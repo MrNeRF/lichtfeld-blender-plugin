@@ -237,7 +237,7 @@ class Binding:
         self.status = status
         phase = status.get("state", "connecting")
         animation_preview.sync_live(scene, status)
-        if self.frame and self.frame.get("animation_preview") and (
+        if self.frame and self.frame.get("animation_preview") is not None and (
                 phase != "training animation" or (not self.frame["job"].get("temporal_training") and self.frame["animation_preview"] != status.get("animation_preview"))):
             self.cancel_stage()
             self.reader.acknowledge(self.frame["record"]["id"], geometry_ref=self.frame.get("geometry_ref"))
@@ -313,7 +313,7 @@ class Binding:
             if frame:
                 self.frame = frame
                 self.stage = (animation_preview.live_steps(scene, frame, lambda: self.reader.status)
-                              if frame.get("animation_preview") else build(scene, frame, self.key))
+                              if frame.get("animation_preview") is not None else build(scene, frame, self.key))
         assign(settings, "importing", self.stage is not None)
         if self.stage is not None:
             deadline = deadline if deadline is not None else time.perf_counter() + 0.003

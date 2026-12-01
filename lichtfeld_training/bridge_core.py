@@ -161,9 +161,9 @@ def training_config(job):
     }
 
 
-def training_command(job, hook):
+def training_command(job, hook, *, output=None):
     root = Path(job["root"])
-    args = [job["backend"], "--headless", "-o", str(root / "output"),
+    args = [job["backend"], "--headless", "-o", str(output or root / "output"),
             "--config", str(root / "training.json"), "--export", "ply",
             "--test-every", str(job.get("test_every", 8)), "--centralize", "off",
             "--python-script", str(hook), "--no-download"]

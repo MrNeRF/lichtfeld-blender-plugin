@@ -53,24 +53,39 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         else:
             text = f"Step {step:,} / {total:,}"
         if not animation or (phase in {"rendering", "finalizing capture"} and "capture_ordinal" in status):
-            job.progress(factor=settings.progress, type="BAR", text=text)
+            fraction = settings.progress
+            if animation and "capture_ordinal" in status:
+                frames = job_settings["animation"]["frames"]
+                ordinal = status["capture_ordinal"]
+                fraction = (ordinal + min(1., done / max(1, view_total))) / len(frames)
+                text = f"Frame {frames[ordinal]['frame']} ({ordinal+1}/{len(frames)}) · {text}"
+            job.progress(factor=fraction, type="BAR", text=text)
         elif phase == "training animation":
             sample = status.get("temporal")
-            if sample:
+            frames = job_settings["animation"]["frames"]
+            if sample and 1 <= sample["frame_index"] <= len(frames):
+                source_frame = frames[sample["frame_index"] - 1]["frame"]
                 job.progress(factor=min(1., step / max(1, total)), type="BAR",
-                             text=f"Step {step:,} / {total:,} - Frame {sample['frame_index']} / {sample['frame_count']}")
+                             text=f"Step {step:,} / {total:,} · Training frame {source_frame} ({sample['frame_index']}/{sample['frame_count']})")
             else:
                 step = status.get("animation_step", 0)
                 steps = status.get("animation_steps") or total
                 if steps:
-                    job.progress(factor=min(1.0, step / steps), type="BAR", text=f"Step {step:,} / {steps:,}")
+                    current = status.get("animation_run_index", 1)
+                    count = max(1, status.get("animation_run_count", 1))
+                    job.progress(factor=min(1., (current - 1 + step / steps) / count), type="BAR",
+                                 text=f"Frame {current}/{count} this run · Step {step:,}/{steps:,}")
             from . import animation_preview
             playback = animation_preview.current(context.scene)
             if playback and playback.object and not playback.error:
+                if sample and playback.displayed and 1 <= playback.displayed <= len(frames) and not playback.show_source:
+                    job.label(text=f"Showing frame {frames[playback.displayed - 1]['frame']}")
                 job.operator("lichtfeld.preview_animation",
                              text="Show splat" if playback.show_source else "Show source").compare_source = True
-            elif status.get("animation_preview"):
+            elif status.get("animation_preview") or (sample and job_settings.get("animation_live_preview", True)):
                 wrapped(job, status.get("preview_error") or "Waiting for the first live preview…")
+        if phase == "converting animation":
+            wrapped(job, "Preparing PLY frames for Blender playback…")
         if capture and not external:
             render = status.get('capture_render', {})
             requested = render.get('requested') or status.get('job', {}).get('render_settings')
@@ -86,12 +101,14 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             row.enabled = flags["pause"]
             row.operator(command, text="Resume" if settings.paused else "Pause", icon="PAUSE").action = "resume" if settings.paused else "pause"
             row.operator(command, text="Stop and save", icon="CANCEL").action = "stop"
-        elif not external and (capture or phase in workflow.STARTUP_PHASES or phase == 'training animation'):
+        elif not external and (capture or phase in workflow.STARTUP_PHASES or phase in {'training animation', 'converting animation'}):
             row = job.row()
             row.enabled = flags["stop"]
             text = "Cancel startup"
             if phase == "training animation":
                 text = "Stop training"
+            elif phase == "converting animation":
+                text = "Stop conversion"
             elif animation and phase == "exporting dataset":
                 text = "Stop export"
             elif capture:
@@ -156,7 +173,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             from . import animation_preview
 
             plan = job_settings["animation"]
-            if "animation_saved" in status:
+            if "animation_saved" in status and (not job_settings.get("temporal_training") or phase == "completed"):
                 saved, total = status["animation_saved"], status["animation_total"]
                 kind = "datasets" if capture_only else "splats"
                 count = f"{saved:,}" if phase == "completed" and saved == total else f"{saved:,} of {total:,}"
@@ -176,7 +193,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                         wrapped(row, playback.message())
             if status.get("animation_retry") and phase in {"failed", "stopped"}:
                 row.operator("lichtfeld.retry_animation", icon="FILE_REFRESH",
-                             text="Resume capture" if status.get("capture_pending") else "Retry unfinished frames")
+                             text=("Resume capture" if status.get("capture_pending") else "Retry conversion" if status.get("conversion_pending")
+                                   else "Restart temporal training" if job_settings.get("temporal_training") else "Retry unfinished frames"))
             if status.get("export_directory"):
                 row.operator("lichtfeld.open_job", text="Open dataset sequence" if capture_only else "Open splat sequence",
                              icon="FILE_FOLDER").dataset = True

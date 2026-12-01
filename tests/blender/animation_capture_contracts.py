@@ -140,9 +140,10 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     expect_live = "--expect-live-preview" in sys.argv
     temporal = "--temporal" in sys.argv
     if temporal:
+        settings.animation_live_preview = "--no-live" not in sys.argv
         settings.animation_training = "TEMPORAL"
         settings.enable_eval = False
-    settings.iterations = 1800 if expect_live else 16
+    settings.iterations = 1800 if expect_live or "--stop-temporal" in sys.argv else 16
     if temporal:
         settings.preview_mode = "LIVE"
     settings.max_points = 1000
@@ -184,6 +185,11 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
                 if extension.allowed(bpy.context, "stop"):
                     assert bpy.ops.lichtfeld.training_command(action="stop") == {"FINISHED"}
                     requested = True
+            if "--stop-temporal" in sys.argv and supervisor_pid is None and not requested:
+                runtime = extension.read_json(job_root / "runtime.json", {})
+                if runtime.get("iteration", 0) > 10 and state.get("state") == "training animation" and extension.allowed(bpy.context, "stop"):
+                    assert bpy.ops.lichtfeld.training_command(action="stop") == {"FINISHED"}
+                    requested = True
             if stop_after_first and not requested:
                 second_started = any(b"Starting: frame_000001" in log.read_bytes()
                                      for log in (job_root / "batch").glob("*/training.log"))
@@ -205,6 +211,40 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         assert not (job_root / "backend.json").exists()
         assert not (job_root / "training.json").exists()
         print("ANIMATION_DATASET_EXPORT_WITHOUT_STUDIO_PASS", flush=True)
+        sys.exit(0)
+    if "--stop-temporal" in sys.argv or "--conversion-retry" in sys.argv:
+        output = job_root / "splats"
+        if "--conversion-retry" in sys.argv:
+            deadline = time.monotonic() + 30
+            while not (job_root / "job.json").exists() and time.monotonic() < deadline:
+                extension.poll_jobs()
+                time.sleep(.1)
+            output.mkdir()
+            (output / "sentinel").write_bytes(b"untouched")
+        stopped = finished()
+        if "--conversion-retry" in sys.argv:
+            assert stopped["state"] == "failed" and stopped["conversion_pending"], stopped
+            model = job_root / "output" / "temporal.ply"
+            original_model = model.stat().st_mtime_ns
+            assert (output / "sentinel").read_bytes() == b"untouched"
+            output.rename(job_root / "occupied-folder")
+        else:
+            assert stopped["state"] == "stopped" and not stopped["conversion_pending"], stopped
+            assert (job_root / "output" / "temporal-partial.ply").stat().st_size > 0
+        deadline = time.monotonic() + 10
+        while not bpy.ops.lichtfeld.retry_animation.poll() and time.monotonic() < deadline:
+            extension.poll_jobs()
+            time.sleep(.1)
+        assert bpy.ops.lichtfeld.retry_animation() == {"FINISHED"}
+        state = finished(supervisor_pid=stopped["supervisor_pid"])
+        assert state["state"] == "completed", state
+        if "--conversion-retry" in sys.argv:
+            assert model.stat().st_mtime_ns == original_model
+        if "--no-live" in sys.argv:
+            runtime = extension.read_json(job_root / "runtime.json")
+            assert not runtime["previews_enabled"] and not runtime.get("preview")
+            assert not extension.animation_preview.current(scene)
+        print("TEMPORAL_STOP_OR_CONVERSION_RECOVERY_PASS", flush=True)
         sys.exit(0)
     if "--stop-capture" in sys.argv:
         stopped = finished(stop_capture=True)
@@ -256,10 +296,13 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
     assert set(results) == {"frame_000000", "frame_000001"}
     sequence_folder = Path(state["export_directory"])
     sequence = extension.read_json(sequence_folder / "sequence.json")
-    assert [item["frame"] for item in sequence["frames"]] == [1, 3]
-    assert sequence["end"] == 4
+    if temporal:
+        assert sequence["frames"] == ["frame_000000.ply", "frame_000001.ply"]
+    else:
+        assert [item["frame"] for item in sequence["frames"]] == [1, 3]
+        assert sequence["end"] == 4
     assert all(Path(record["path"]).parent == sequence_folder for record in results.values())
-    assert all((sequence_folder / item["ply"]).is_file() for item in sequence["frames"])
+    assert all((sequence_folder / (item if temporal else item["ply"])).is_file() for item in sequence["frames"])
     for entry in results.values():
         assert Path(entry["path"]).stat().st_size == entry["bytes"] > 0
     assert scene.frame_current == 1
