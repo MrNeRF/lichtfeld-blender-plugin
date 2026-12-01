@@ -650,8 +650,9 @@ def supervise(job_path, *, retry_animation=False):
         try:
             descriptor = os.open(owner, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
-        except FileExistsError:
-            if time.monotonic() >= lock_deadline:
+        except (FileExistsError, PermissionError) as error:
+            # Windows may deny creation briefly while the previous lock is being deleted.
+            if (isinstance(error, PermissionError) and os.name != "nt") or time.monotonic() >= lock_deadline:
                 raise
             time.sleep(.05)
     os.write(descriptor, str(os.getpid()).encode("ascii"))

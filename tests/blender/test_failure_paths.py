@@ -182,8 +182,18 @@ class AnimationBatchRecoveryTest(unittest.TestCase):
             core.atomic_json(root / "state.json", {"job_id": "test", "state": "stopped", "animation_retry": True})
             release = Timer(.15, lock.unlink)
             release.start()
+            real_open = os.open
+            denied = False
+
+            def open_lock(path, flags, *args):
+                nonlocal denied
+                if os.name == "nt" and path == lock and not denied:
+                    denied = True
+                    raise PermissionError("lock pending deletion")
+                return real_open(path, flags, *args)
+
             try:
-                with patch.object(supervisor, "supervise_animation") as resume:
+                with patch.object(os, "open", side_effect=open_lock), patch.object(supervisor, "supervise_animation") as resume:
                     supervisor.supervise(job, retry_animation=True)
                     resume.assert_called_once()
             finally:
