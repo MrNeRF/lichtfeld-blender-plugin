@@ -122,6 +122,62 @@ def directions(count, mode, minimum=0.0, maximum=90.0, rings=3, phase=0.0, *, sw
         raise ValueError("Unknown camera distribution")
 
 
+def distance_layer_counts(count, layers, inner_percent=100):
+    """Allocate the camera budget from the outer layer inward."""
+    if layers < 1 or count // layers < 4:
+        raise ValueError('Use at least four cameras per layer')
+    if layers == 1 or inner_percent == 100:
+        size, extra = divmod(count, layers)
+        return tuple(size + (layer < extra) for layer in range(layers))
+
+    weights = [(inner_percent / 100) ** (layer / (layers - 1)) for layer in range(layers)]
+    available = count - 4 * layers
+    total_weight = sum(weights)
+    shares = [available * weight / total_weight for weight in weights]
+    whole = [int(share) for share in shares]
+    remainder_order = sorted(range(layers), key=lambda layer: whole[layer] - shares[layer])
+    for layer in remainder_order[:available - sum(whole)]:
+        whole[layer] += 1
+    return tuple(size + 4 for size in whole)
+
+
+def distance_layer_ratios(layers, nearest_percent, custom=''):
+    """Return radii as fractions of the outer radius, ordered outside in."""
+    if not custom:
+        return (1.0,) if layers == 1 else tuple(
+            (nearest_percent / 100) ** (layer / (layers - 1)) for layer in range(layers))
+    try:
+        ratios = (1.0, *(float(value.replace(",", ".")) / 100 for value in custom.split()))
+    except ValueError:
+        ratios = ()
+    if len(ratios) != layers or not all(0.01 <= inner < outer for outer, inner in zip(ratios, ratios[1:])):
+        raise ValueError(f'Enter {layers - 1} inner percentages in descending order, from 1 to below 100')
+    return ratios
+
+
+def radial_samples(recipe, radius):
+    """Yield direction, nominal distance and seeded displacement in camera order."""
+    count = recipe['views']
+    mode = recipe['rig_mode']
+    layers = recipe.get('rig_distance_layers', 1)
+    nearest = recipe.get('rig_nearest_percent', 75) / 100
+    counts = distance_layer_counts(count, layers, recipe.get('rig_inner_weight', 100))
+    if layers > 1 and (mode not in {'SPHERE', 'HEMISPHERE'} or not 0 < nearest < 1):
+        raise ValueError('Distance layers need a sphere or cap and a nearer inner layer')
+    ratios = distance_layer_ratios(layers, nearest * 100, recipe.get('rig_layer_spacing', ''))
+    phase = recipe.get('rig_phase', 0)
+    seed = recipe.get('rig_variation_seed', 0)
+    variation = recipe.get('rig_position_variation', 0)
+    index = 0
+    for layer, size in enumerate(counts):
+        distance = radius * ratios[layer]
+        layer_phase = phase + layer * math.pi * (3 - math.sqrt(5))
+        for direction in directions(size, mode, recipe.get('rig_min', 0), recipe.get('rig_max', 85),
+                                    recipe.get('rig_rings', 1), layer_phase):
+            yield direction, distance, seeded_offset(index, seed, distance * variation / 100, phase)
+            index += 1
+
+
 def station_view_count(views, shape, rows):
     return views * rows if shape == 'GRID' else views
 

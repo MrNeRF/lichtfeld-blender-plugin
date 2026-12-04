@@ -51,7 +51,7 @@ class Layout:
         properties = SimpleNamespace()
         self.operator_properties.append((name, properties))
         return properties
-context = SimpleNamespace(scene=bpy.context.scene, view_layer=bpy.context.view_layer, region=SimpleNamespace(width=240))
+context = SimpleNamespace(scene=bpy.context.scene, view_layer=bpy.context.view_layer, region=SimpleNamespace(width=240), preferences=bpy.context.preferences, active_object=bpy.context.active_object)
 orders = []
 for checking, errors, changed in ((True, ["Checking source and cameras…"], False),
     (False, [], False), (False, ["Save the latest changes before capture."], True),
@@ -94,7 +94,7 @@ for source in ('UNLOADED','LOADED','NEW'):
     s.rig_parameter_source=rig if source=='LOADED' else None
     for closed in (False,True):
         bpy.context.window_manager.lichtfeld_panels.setup_content = bpy.context.window_manager.lichtfeld_panels.setup_cameras = bpy.context.window_manager.lichtfeld_panels.setup_output = bpy.context.window_manager.lichtfeld_panels.setup_training = not closed
-        for edit in ((False,True) if source=='LOADED' and not closed else (False,)):
+        for edit in ((False,True) if source!='NEW' and not closed else (False,)):
             bpy.context.window_manager.lichtfeld_panels.rig_generator=edit
             busy_orders=[]
             for busy in (False,True,False):
@@ -103,6 +103,10 @@ for source in ('UNLOADED','LOADED','NEW'):
                 with patch.object(ext.preflight,'cached',return_value=busy_ready),patch.object(ext.preflight,'issues',return_value=[]),patch.object(ext,'preferences',return_value=None), patch.object(ext.preflight, 'environment', return_value={'backend': True, 'ok': True}):
                     ext.draw_training(SimpleNamespace(layout=layout),context)
                 busy_orders.append((layout.fields,layout.rows,layout.operations))
+                if not closed and source == 'UNLOADED':
+                    selector = dict(layout.fields)['camera_collection']
+                    load_rows = [row for name, row in layout.operations if name == 'lichtfeld.read_rig']
+                    assert load_rows == [selector + 1], load_rows
                 if busy:
                     assert 'setup_cameras' in dict(layout.fields)
                     if source!='NEW' and not closed:
@@ -184,7 +188,7 @@ layout = Layout()
 ext.draw_capture_cameras(layout, context, s, ready, False, lambda box, text: box.label(text=text))
 fields = dict(layout.fields)
 assert 'rig_radial_orientation' in fields and 'rig_station_views' in fields
-assert 'rig_station_frame' not in fields and 'rig_rotation_variation' not in fields
+assert 'rig_station_frame' not in fields and 'rig_rotation_variation' in fields
 assert '12 stations × 8 = 96 cameras' in layout.labels
 assert 'lichtfeld.live_rig' not in dict(layout.operations)
 s.rig_radial_orientation = 'TARGET'
@@ -304,7 +308,7 @@ for mode in ('TARGET','TANGENT'):
     names=dict(layout.fields)
     assert ('rig_path_reverse' in names)==(mode=='TANGENT')
     assert 'rig_path_link' in names
-    assert 'rig_position_variation' not in names and 'rig_rotation_variation' not in names
+    assert 'rig_position_variation' in names and 'rig_rotation_variation' in names
 for amount,rotation in ((0,0),(5,0),(0,.03),(5,.03)):
     s.rig_mode='RINGS';s.rig_position_variation=amount;s.rig_rotation_variation=rotation
     layout=Layout()
@@ -317,7 +321,7 @@ layout=Layout()
 ext.draw_capture_cameras(layout,context,s,ready,False,lambda *args:None)
 names=dict(layout.fields)
 assert all(name in names for name in ('rig_station_views','rig_station_sweep','rig_phase'))
-assert all(name not in names for name in ('rig_aim_mode','rig_aim_offset','rig_path_reverse','rig_position_variation','rig_rotation_variation'))
+assert all(name not in names for name in ('rig_aim_mode','rig_aim_offset','rig_path_reverse'))
 assert '4 stations × 8 = 32 cameras' in layout.labels
 assert 'lichtfeld.panorama_density' in dict(layout.operations)
 for shape in ('GRID', 'ELEVATION', 'SPHERE', 'HEMISPHERE'):
@@ -342,4 +346,20 @@ for facing in ('GUIDE','PATH','TARGET'):
     assert ('rig_aim_mode' in fields)==(facing=='TARGET')
     assert ('rig_aim_offset' in fields)==(facing=='TARGET')
 print('PATH_REVERSE_ONLY_SHOWN_FOR_PATH_VIEWING_PASS')
+for shape, orientation, layers, count, supported in (
+        ('SPHERE', 'TARGET', 1, 48, True),
+        ('SPHERE', 'TARGET', 2, 48, True),
+        ('HEMISPHERE', 'TARGET', 3, 10, True),
+        ('SPHERE', 'PANORAMA', 2, 48, False),
+        ('RINGS', 'TARGET', 2, 48, False),
+        ('PATH', 'TARGET', 2, 48, False)):
+    s.rig_mode, s.rig_radial_orientation, s.rig_distance_layers, s.views = shape, orientation, layers, count
+    layout = Layout()
+    ext.draw_capture_cameras(layout, context, s, ready, False, lambda box,text:box.label(text=text))
+    names = dict(layout.fields)
+    assert ('rig_distance_layers' in names) == supported
+    assert ('rig_nearest_percent' in names) == (supported and layers > 1)
+    assert ('Use at least four cameras per layer.' in layout.labels) == (supported and count < 4 * layers)
+    assert ('Views outer to inner: 24 / 24' in layout.labels) == (supported and count == 48 and layers == 2)
+print('RADIAL_DISTANCE_LAYER_CONTROLS_AND_TOTAL_PASS')
 bpy.ops.preferences.addon_disable(module=module)

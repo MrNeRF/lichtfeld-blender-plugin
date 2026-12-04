@@ -8,12 +8,73 @@ module = 'bl_ext.user_default.lichtfeld_training' if '--installed' in sys.argv e
 bpy.ops.preferences.addon_enable(module=module)
 ext = importlib.import_module(module)
 s=bpy.context.scene.lichtfeld_training
+legacy = bpy.data.scenes.new("Legacy jitter")
+legacy_settings = legacy.lichtfeld_training
+for mode, orientation, expected_position in (('PATH', 'TARGET', 0), ('SPHERE', 'PANORAMA', 5)):
+    legacy_settings.rig_mode = mode
+    legacy_settings.rig_radial_orientation = orientation
+    if 'lichtfeld_jitter_controls_used' in legacy_settings:
+        del legacy_settings['lichtfeld_jitter_controls_used']
+    legacy_settings['rig_position_variation'] = 5.0
+    legacy_settings['rig_rotation_variation'] = .05
+    ext.rig_edit.restore_legacy_jitter(legacy)
+    assert legacy_settings.rig_position_variation == expected_position
+    assert legacy_settings.rig_rotation_variation == 0
+legacy_settings.rig_rotation_variation = .03
+ext.rig_edit.restore_legacy_jitter(legacy)
+assert legacy_settings.rig_rotation_variation > 0
+bpy.data.scenes.remove(legacy)
 source=bpy.context.active_object
 for mode in ('SPHERE','HEMISPHERE','RINGS'):
     s.rig_mode=mode;s.views=48;s.rig_rings=3
     assert bpy.ops.lichtfeld.create_rig()=={'FINISHED'}
     points=[tuple(round(v,5) for v in o.location) for o in s.camera_collection.objects if o.type == "CAMERA"]
     assert len(set(points))==48
+# Two distances share one camera budget and the existing rig lifecycle.
+s.rig_mode = 'SPHERE'
+s.rig_auto_fit = False
+s.rig_radius = 8
+s.views = 20
+s.rig_distance_layers = 3
+s.rig_inner_weight = 25
+s.rig_custom_layer_spacing = True
+s.rig_layer_spacing = "80 55"
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+rig = s.camera_collection
+cameras = sorted((o for o in rig.objects if o.type == 'CAMERA'),
+                 key=lambda o: o['lichtfeld_camera_index'])
+assert [round(o.location.length, 4) for o in cameras] == [8] * 9 + [6.4] * 6 + [4.4] * 5
+s.rig_layer_spacing = "95 90"
+s.rig_inner_weight = 100
+assert bpy.ops.lichtfeld.read_rig() == {'FINISHED'} and s.rig_custom_layer_spacing and s.rig_layer_spacing == "80 55" and s.rig_inner_weight == 25
+assert bpy.ops.lichtfeld.live_rig() == {'FINISHED'}
+s.live_radius = 10
+bpy.context.view_layer.update()
+assert bpy.ops.lichtfeld.live_rig() == {'FINISHED'}
+assert [round(o.location.length, 4) for o in cameras] == [10] * 9 + [8] * 6 + [5.5] * 5
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+assert [round(o.location.length, 4) for o in cameras] == [10] * 9 + [8] * 6 + [5.5] * 5
+s.rig_layer_spacing = "55 80"
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert 'descending order' in str(error)
+else:
+    raise AssertionError('Custom layer radii out of order were accepted')
+assert s.camera_collection == rig
+assert [round(o.location.length, 4) for o in cameras] == [10] * 9 + [8] * 6 + [5.5] * 5
+s.rig_layer_spacing = "80 55"
+s.rig_distance_layers = 6
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert 'four cameras per layer' in str(error)
+else:
+    raise AssertionError('Undersized distance layers were accepted')
+assert s.camera_collection == rig and len(cameras) == len([o for o in rig.objects if o.type == 'CAMERA'])
+s.rig_distance_layers = 1
+s.rig_auto_fit = True
+print('RADIAL_DISTANCE_LAYERS_LOAD_LIVE_APPLY_AND_REJECT_PASS', flush=True)
 for kind in ('POLY','BEZIER','NURBS'):
     curve=bpy.data.curves.new('Test path','CURVE');curve.dimensions='3D'
     spline=curve.splines.new(kind)
@@ -42,6 +103,23 @@ for kind in ('POLY','BEZIER','NURBS'):
     assert len(points)==9 and all(abs(b-a-1)<1e-4 for a,b in zip(points,points[1:])),(kind,points)
     s.rig_path_sampling='COUNT'
     print('PATH_MODE_PASS',kind,flush=True)
+# Path jitter retains the same samples and tangent frame as its reference.
+s.rig_orientation = 'TANGENT'
+original = [camera.location.copy() for camera in sorted(
+    (o for o in s.camera_collection.objects if o.type == 'CAMERA'), key=lambda o: o['lichtfeld_camera_index'])]
+s.rig_position_variation = 10
+s.rig_rotation_variation = 0.05
+s.rig_path_link = True
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+jittered = sorted((o for o in s.camera_collection.objects if o.type == 'CAMERA'),
+                  key=lambda o: o['lichtfeld_camera_index'])
+assert all(0 < (camera.location - point).length <= .100001 for camera, point in zip(jittered, original))
+poses = [camera.matrix_basis.copy() for camera in jittered]
+assert bpy.ops.lichtfeld.read_rig() == {'FINISHED'} and s.rig_position_variation == 10
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+assert poses == [camera.matrix_basis.copy() for camera in jittered]
+s.rig_position_variation = s.rig_rotation_variation = 0
+s.rig_path_link = False
 # A cyclic non-collinear curve tests outgoing orientation at the seam.
 spline=s.rig_curve.data.splines[0]
 spline.points[0].co=(-4,-4,2,1);spline.points[1].co=(0,-6,3,1);spline.points[2].co=(4,-4,2,1)
@@ -871,11 +949,11 @@ for index, pose in enumerate(first_station):
 print('RADIAL_PANORAMA_STATIONS_PASS', flush=True)
 
 
-# Hidden rotation jitter must have no effect on automatic fitting or recipe reload.
+# Panoramic jitter preserves the angular spacing and survives reload.
 s.rig_mode = 'HEMISPHERE'
 s.rig_auto_fit = True
 s.rig_lens = 150
-s.rig_rotation_variation = math.radians(15)
+s.rig_rotation_variation = math.radians(3)
 s.rig_station_shape = 'BAND'
 s.rig_station_views = 5
 s.rig_station_sweep = math.pi / 2
@@ -885,17 +963,21 @@ radius = applied['lichtfeld_generated_radius']
 recipe = applied['lichtfeld_rig_recipe']
 bpy.context.view_layer.update()
 graph = bpy.context.evaluated_depsgraph_get()
-poses = [camera.evaluated_get(graph).matrix_world.copy() for camera in generated()[:5]]
+poses = [camera.evaluated_get(graph).matrix_world.copy() for camera in sorted(generated(), key=lambda o: o["lichtfeld_camera_index"])[:5]]
 aim = s.rig_aim.evaluated_get(graph).matrix_world.translation
-forward = (aim - poses[2].translation).normalized()
+forward = poses[2].to_quaternion() @ Vector((0, 0, -1))
+assert forward.dot((aim - poses[2].translation).normalized()) < .999999
+assert all((pose.translation - poses[0].translation).length < max(1e-6, poses[0].translation.length * 2e-7) for pose in poses)
 for pose, degrees in zip(poses, (45, 22.5, 0, 22.5, 45)):
     axis = pose.to_quaternion() @ Vector((0, 0, -1))
     assert abs(axis.dot(forward) - math.cos(math.radians(degrees))) < 1e-4
 assert bpy.ops.lichtfeld.read_rig() == {'FINISHED'}
-assert s.rig_rotation_variation == 0
+assert math.isclose(s.rig_rotation_variation, math.radians(3), rel_tol=1e-6)
 assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
 assert applied['lichtfeld_rig_recipe'] == recipe
 assert math.isclose(applied['lichtfeld_generated_radius'], radius, rel_tol=1e-6)
+
+s.rig_rotation_variation = 0
 
 # Test the common density operator and the other coverage shapes on radial positions.
 assert bpy.ops.lichtfeld.panorama_density(maximum_step=math.radians(20)) == {'FINISHED'}
@@ -942,6 +1024,7 @@ with TemporaryDirectory(prefix='lichtfeld-radial-') as directory:
     assert s.rig_station_views == 6 and len(generated()) == 24
 print('RADIAL_PANORAMA_SAVED_SCENE_PASS', flush=True)
 
+s.rig_position_variation = 0
 # A floor proposal must produce exact, independently editable centers and leave the current rig intact until Apply.
 bpy.ops.mesh.primitive_plane_add(size=4, location=(20, 20, 0))
 floor=bpy.context.object
@@ -960,6 +1043,46 @@ assert bpy.ops.lichtfeld.create_rig()=={'FINISHED'}
 actual={tuple(o.location) for o in s.camera_collection.objects if o.type=='CAMERA' and o.name.startswith('Capture ')}
 assert actual == expected, (actual,expected)
 print('INDOOR_STATION_RIG_PASS',flush=True)
+
+def indoor_poses():
+    bpy.context.view_layer.update()
+    graph = bpy.context.evaluated_depsgraph_get()
+    return [o.evaluated_get(graph).matrix_world.copy() for o in
+            sorted(generated(), key=lambda o: o['lichtfeld_camera_index'])]
+
+
+for station_frame in ('GUIDE', 'TARGET'):
+    s.rig_station_frame = station_frame
+    s.rig_station_shape = 'BAND'
+    assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+    nominal = indoor_poses()
+    s.rig_rotation_variation = .03
+    assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+    tilted = indoor_poses()
+    for index in range(0, len(nominal), s.rig_station_views):
+        count = s.rig_station_views
+        axis = Vector((0, 0, -1))
+        original = [pose.to_quaternion() @ axis for pose in nominal[index:index + count]]
+        rotated = [pose.to_quaternion() @ axis for pose in tilted[index:index + count]]
+        assert any((before - after).length > .001 for before, after in zip(original, rotated))
+        for a in range(count):
+            for b in range(a + 1, count):
+                assert abs(original[a].dot(original[b]) - rotated[a].dot(rotated[b])) < 1e-5
+    s.rig_rotation_variation = 0
+
+s.rig_station_frame = 'GUIDE'
+s.rig_position_variation = 5
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+poses = indoor_poses()
+for index in range(0, len(poses), s.rig_station_views):
+    station = poses[index:index + s.rig_station_views]
+    center = station[0].translation
+    assert 0 < min((center - Vector(point)).length for point in expected) <= .10001
+    assert abs(center.z - 1.5) < 1e-5
+    assert all((pose.translation - center).length < 1e-5 for pose in station)
+s.rig_position_variation = 0
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+print('INDOOR_JITTER_PRESERVES_HEIGHT_AND_PANORAMA_ANGLES_PASS', flush=True)
 
 # Updating the proposal keeps moved points and remembers removals even through a spacing change.
 moved = tuple(guide.data.splines[0].points[0].co.to_3d())
@@ -1054,3 +1177,27 @@ assert ext.preflight.camera_collections(s) == (room_a, room_b)
 assert {camera.name: tuple(camera.location) for camera in room_a.objects if camera.type=='CAMERA'} == room_a_poses
 assert len(ext.cameras_for(s)) == 2 * 6 * s.rig_station_views
 print('INDOOR_TWO_FLOORS_ONE_CAPTURE_PASS', flush=True)
+
+
+# Values first active on a legacy radial rig still apply after switching to a path.
+s.rig_mode = 'SPHERE'
+s.rig_radial_orientation = 'TARGET'
+if 'lichtfeld_jitter_controls_used' in s:
+    del s['lichtfeld_jitter_controls_used']
+s['rig_position_variation'] = 5.0
+s['rig_rotation_variation'] = .05
+ext.rig_edit.restore_legacy_jitter(bpy.context.scene)
+s.rig_mode = 'PATH'
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+assert ext.rig_edit.recipe_matches(s.camera_collection, s)
+recipe = s.camera_collection['lichtfeld_rig_recipe']
+with TemporaryDirectory(prefix='lichtfeld-jitter-migration-') as directory:
+    saved_file = str(Path(directory) / 'migrated-path.blend')
+    bpy.ops.wm.save_as_mainfile(filepath=saved_file)
+    bpy.ops.wm.open_mainfile(filepath=saved_file, use_scripts=False)
+    s = bpy.context.scene.lichtfeld_training
+    assert s.rig_position_variation == 5
+    assert math.isclose(s.rig_rotation_variation, .05, rel_tol=1e-6)
+    assert ext.rig_edit.recipe_matches(s.camera_collection, s)
+    assert s.camera_collection['lichtfeld_rig_recipe'] == recipe
+print('LEGACY_RADIAL_JITTER_APPLIED_TO_PATH_SURVIVES_REOPEN_PASS', flush=True)

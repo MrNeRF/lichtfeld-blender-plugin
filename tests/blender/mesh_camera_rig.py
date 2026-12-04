@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 import sys, importlib
+import math
 import bpy
 from mathutils import Vector
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
@@ -197,6 +198,19 @@ bpy.context.view_layer.update()
 cameras=[o for o in s.camera_collection.objects if o.get('lichtfeld_generated')]
 assert len(cameras)==4
 assert all((camera.matrix_world.to_quaternion() @ Vector((0,0,-1))).dot(normal)>.999 for camera in cameras)
+nominal = [camera.matrix_world.copy() for camera in cameras]
+s.rig_position_variation = 10
+s.rig_rotation_variation = .07
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+bpy.context.view_layer.update()
+for camera, baseline in zip(cameras, nominal):
+    nearest = min((other.translation - baseline.translation).length for other in nominal if other != baseline)
+    offset = camera.matrix_world.translation - baseline.translation
+    assert 0 < offset.length <= nearest * .10001
+    assert abs(offset.dot(normal)) < 1e-5
+    angle = baseline.to_quaternion().rotation_difference(camera.matrix_world.to_quaternion()).angle
+    assert 0 < min(angle, 2 * math.pi - angle) <= .07001, angle
+assert bpy.ops.lichtfeld.read_rig() == {'FINISHED'} and s.rig_position_variation == 10
 s.rig_mesh=None
 s.camera_collection=None
 s.capture_collections.clear()
