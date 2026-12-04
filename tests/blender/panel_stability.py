@@ -188,7 +188,7 @@ layout = Layout()
 ext.draw_capture_cameras(layout, context, s, ready, False, lambda box, text: box.label(text=text))
 fields = dict(layout.fields)
 assert 'rig_radial_orientation' in fields and 'rig_station_views' in fields
-assert 'rig_station_frame' not in fields and 'rig_rotation_variation' not in fields
+assert 'rig_station_frame' not in fields and 'rig_rotation_variation' in fields
 assert '12 stations × 8 = 96 cameras' in layout.labels
 assert 'lichtfeld.live_rig' not in dict(layout.operations)
 s.rig_radial_orientation = 'TARGET'
@@ -308,7 +308,7 @@ for mode in ('TARGET','TANGENT'):
     names=dict(layout.fields)
     assert ('rig_path_reverse' in names)==(mode=='TANGENT')
     assert 'rig_path_link' in names
-    assert 'rig_position_variation' not in names and 'rig_rotation_variation' not in names
+    assert 'rig_position_variation' in names and 'rig_rotation_variation' in names
 for amount,rotation in ((0,0),(5,0),(0,.03),(5,.03)):
     s.rig_mode='RINGS';s.rig_position_variation=amount;s.rig_rotation_variation=rotation
     layout=Layout()
@@ -321,7 +321,7 @@ layout=Layout()
 ext.draw_capture_cameras(layout,context,s,ready,False,lambda *args:None)
 names=dict(layout.fields)
 assert all(name in names for name in ('rig_station_views','rig_station_sweep','rig_phase'))
-assert all(name not in names for name in ('rig_aim_mode','rig_aim_offset','rig_path_reverse','rig_position_variation','rig_rotation_variation'))
+assert all(name not in names for name in ('rig_aim_mode','rig_aim_offset','rig_path_reverse'))
 assert '4 stations × 8 = 32 cameras' in layout.labels
 assert 'lichtfeld.panorama_density' in dict(layout.operations)
 for shape in ('GRID', 'ELEVATION', 'SPHERE', 'HEMISPHERE'):
