@@ -160,13 +160,17 @@ def invalidate(scene=None):
   _work[1].close();_work=None
  _next=0
 
-def environment(prefs,force=False,capture_only=False):
+def environment(prefs,force=False,capture_only=False,*,advisory=False):
  s=bpy.context.scene.lichtfeld_training
- temporal=not capture_only and workflow.capture_sequence(s) and s.animation_training=="TEMPORAL"
- key=(bpy.path.abspath(prefs.backend_path),jobs_folder(prefs),bpy.data.filepath,not capture_only,temporal)
+ frame_range=not capture_only and workflow.capture_sequence(s)
+ requires_temporal=frame_range and s.animation_training=="TEMPORAL"
+ check_temporal=frame_range and (advisory or requires_temporal)
+ key=(bpy.path.abspath(prefs.backend_path),jobs_folder(prefs),bpy.data.filepath,not capture_only,check_temporal)
  current=_environment.get(key,{})
- known=next((value for candidate,value in _environment.items() if key[0] and candidate[0]==key[0]
-             and candidate[3] and value.get('backend') and value.get('backend_identity')),None)
+ known_candidates=[(candidate,value) for candidate,value in _environment.items() if key[0] and candidate[0]==key[0]
+                   and candidate[3] and value.get('backend') and value.get('backend_identity')]
+ known_key,known=next((item for item in known_candidates if item[0][4] and item[1].get('temporal_verified')),
+                      next(iter(known_candidates),(None,None)))
  known_backend=bool(known) or any(candidate[0]==key[0] and candidate[3] and pending[1]
                                   for candidate,pending in _pending.items())
  if force:
@@ -184,7 +188,13 @@ def environment(prefs,force=False,capture_only=False):
   def fail(error):done({'ok':False,'message':str(error),'backend':False,'folder':False})
   version=known.get('backend_version') if known and not force else None
   identity=known.get('backend_identity') if known and not force else None
-  ui_runtime.submit(lambda:jobs.check_environment(*key[:4],temporal=temporal,backend_version=version,backend_identity=identity),done,fail)
+  warning=known.get('temporal_warning') if identity and known.get('temporal_verified') else None
+  ui_runtime.submit(lambda:jobs.check_environment(*key[:4],check_temporal=check_temporal,
+                                                  backend_version=version,backend_identity=identity,
+                                                  cached_temporal_warning=warning),done,fail)
+ if (current.get('generation') == _save_generation and current.get('ok') and not advisory
+         and requires_temporal and current.get('temporal_warning')):
+  return {**current, 'ok':False, 'message':current['temporal_warning'] + " You can use Independent frames."}
  return current if current.get('generation') == _save_generation else {**current,'backend':known_backend or bool(current.get('backend')),'ok':False,'message':'Checking installation and job folder…','checking':True}
 
 def camera_checks(context, *, single_render=False, poses=False, inspect=None):

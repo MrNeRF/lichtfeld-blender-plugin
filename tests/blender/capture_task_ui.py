@@ -140,10 +140,10 @@ backend = area/'fake-backend'
 backend.write_bytes(b'backend')
 prefs.backend_path = str(backend)
 ext.preflight.clear()
-def wait_environment():
+def wait_environment(**options):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        value = ext.preflight.environment(prefs)
+        value = ext.preflight.environment(prefs, **options)
         ext.poll_jobs()
         if not value.get('checking'):
             return value
@@ -169,6 +169,57 @@ with patch.object(ext.jobs, 'verify_backend', return_value='Verified backend') a
     assert checking.get('checking') and checking.get('backend') and not checking['ok'], checking
     assert wait_environment()['ok']
     assert verify.call_count == 2
+# The preferences warn for a frame range without disabling the backend.
+s.capture_timing = "RANGE"
+s.animation_training = "TEMPORAL"
+with patch.object(ext.jobs, 'verify_backend', return_value='Verified backend'), \
+     patch.object(ext.jobs.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=b'')) as probe, \
+     patch.object(ext.portal_ui, 'account_controls'):
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    advisory = wait_environment(advisory=True)
+    assert advisory['ok'] and advisory['backend'] and advisory['temporal_warning']
+    blocked = wait_environment()
+    assert not blocked['ok'] and blocked['backend'] and 'Independent frames' in blocked['message']
+    assert probe.call_count == 1
+    old_directory = prefs.jobs_directory
+    prefs.jobs_directory = str(area / 'alternate-jobs')
+    assert wait_environment(advisory=True)['temporal_warning']
+    assert probe.call_count == 1
+    prefs.jobs_directory = old_directory
+    s.animation_training = "INDEPENDENT"
+    assert wait_environment()['ok'] and probe.call_count == 1
+    s.animation_training = "TEMPORAL"
+    invalid_folder = area / 'not-a-folder'
+    invalid_folder.touch()
+    prefs.jobs_directory = str(invalid_folder)
+    assert wait_environment()['message'] == "Choose a writable training jobs folder."
+    assert probe.call_count == 1
+    prefs.jobs_directory = old_directory
+    labels = []
+    with patch.object(Layout, 'label', lambda self, **kwargs: labels.append(kwargs)):
+        ext.LichtFeldPreferences.draw(SimpleNamespace(layout=Layout(), backend_path=str(backend),
+                                                     jobs_directory=prefs.jobs_directory), bpy.context)
+    assert any(label.get('icon') == 'ERROR' and 'Update LichtFeld Studio' in label['text'] for label in labels)
+    probe.return_value = SimpleNamespace(returncode=0, stdout=b'temporal-training-v1\ntemporal-ply-sequence-v1\n')
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    assert wait_environment()['ok']
+    assert not wait_environment(advisory=True)['temporal_warning']
+    assert probe.call_count == 2
+    probe.side_effect = OSError("Temporary failure")
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    assert 'Could not check' in wait_environment()['message']
+    probe.side_effect = None
+    prefs.jobs_directory = str(area / 'recovery-jobs')
+    assert wait_environment()['ok'] and probe.call_count == 4
+    prefs.jobs_directory = old_directory
+    s.capture_timing = "SINGLE"
+    labels.clear()
+    with patch.object(Layout, 'label', lambda self, **kwargs: labels.append(kwargs)):
+        ext.LichtFeldPreferences.draw(SimpleNamespace(layout=Layout(), backend_path=str(backend),
+                                                     jobs_directory=prefs.jobs_directory), bpy.context)
+    assert not any('Update LichtFeld Studio' in label['text'] for label in labels)
+    assert wait_environment(advisory=True)['ok']
+    assert probe.call_count == 4
 # An explicit verification supersedes an in-flight cached check, including its callback.
 ext.preflight.clear()
 queued = []

@@ -200,19 +200,23 @@ def open_folder(path):
         subprocess.Popen(["open" if os.sys.platform == "darwin" else "xdg-open", path])
 
 
-def check_environment(backend, directory, source="", require_backend=True, *, backend_version=None, backend_identity=None, temporal=False):
+def check_environment(backend, directory, source="", require_backend=True, *, backend_version=None, backend_identity=None, temporal=False, check_temporal=False, cached_temporal_warning=None):
     if require_backend and not backend:
         return {"ok":False,"backend":False,"folder":False,"message":"Choose the LichtFeld executable in Settings."}
     identity = None
+    temporal_warning = ""
+    temporal_verified = False
     if require_backend:
         info = Path(backend).stat()
         identity = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
         version = backend_version if backend_version is not None and identity == backend_identity else verify_backend(backend)
-        if temporal:
-            probe = subprocess.run([backend, "convert", "--capabilities"], capture_output=True, timeout=30,
-                                   creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-            if probe.returncode or not {b"temporal-training-v1", b"temporal-ply-sequence-v1"}.issubset(probe.stdout.splitlines()):
-                raise ValueError("Choose a Studio build with temporal training and PLY sequence conversion, or use Independent frames.")
+        if temporal or check_temporal:
+            if cached_temporal_warning is not None and identity == backend_identity:
+                temporal_warning, temporal_verified = cached_temporal_warning, True
+            else:
+                temporal_warning, temporal_verified = probe_temporal_support(backend)
+            if temporal and temporal_warning:
+                raise ValueError(temporal_warning + " You can use Independent frames.")
         info = Path(backend).stat()
         if identity != [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]:
             raise ValueError("LichtFeld Studio changed during verification. Check the installation again.")
@@ -224,7 +228,8 @@ def check_environment(backend, directory, source="", require_backend=True, *, ba
         root.mkdir(mode=0o700,parents=True,exist_ok=True)
         with tempfile.TemporaryFile(dir=root) as probe:probe.write(b"check")
         result = {"ok":True,"backend":True,"folder":True,"message":version,"directory":str(root),
-                  "backend_version":version,"backend_identity":identity}
+                  "backend_version":version,"backend_identity":identity,"temporal_warning":temporal_warning,
+                  "temporal_verified":temporal_verified}
         if source:
             stage = "source"
             path = Path(source)
@@ -237,8 +242,23 @@ def check_environment(backend, directory, source="", require_backend=True, *, ba
                    "Save the scene in a folder where Blender can write capture files.")
         return {"ok":False,"backend":True,"folder":False,"message":message,
                 "folder_issue":stage,"folder_details":str(error),
-                "backend_version":version,"backend_identity":identity}
+                "backend_version":version,"backend_identity":identity,"temporal_warning":temporal_warning,
+                "temporal_verified":temporal_verified}
     return result
+
+
+def probe_temporal_support(backend):
+    unavailable = "Could not check temporal (4DGS) support. Verify the LichtFeld Studio installation again."
+    try:
+        probe = subprocess.run([backend, "convert", "--capabilities"], capture_output=True, timeout=30,
+                               creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    except (OSError, subprocess.TimeoutExpired):
+        return unavailable, False
+    if probe.returncode and b"Flag could not be matched: capabilities" not in probe.stdout + probe.stderr:
+        return unavailable, False
+    if probe.returncode or not {b"temporal-training-v1", b"temporal-ply-sequence-v1"}.issubset(probe.stdout.splitlines()):
+        return "Update LichtFeld Studio to enable temporal (4DGS) training and PLY sequence conversion.", True
+    return "", True
 
 
 def private_snapshot_file(path):

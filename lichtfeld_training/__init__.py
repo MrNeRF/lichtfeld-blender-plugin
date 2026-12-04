@@ -244,9 +244,13 @@ class LichtFeldPreferences(bpy.types.AddonPreferences):
         row.enabled = bool(self.backend_path)
         row.operator("lichtfeld.verify_installation", icon="CHECKMARK")
         if self.backend_path:
-            installation = preflight.environment(self)
+            installation = preflight.environment(self, advisory=True)
             for line in textwrap.wrap(installation['message'], width=70):
                 layout.label(text=line)
+            if warning := installation.get("temporal_warning"):
+                warning_box = layout.box()
+                for index, line in enumerate(textwrap.wrap(warning, width=70)):
+                    warning_box.label(text=line, icon="ERROR" if index == 0 else "BLANK1")
         layout.prop(self, "jobs_directory")
         for line in textwrap.wrap("Jobs: " + preflight.jobs_folder(self), width=70):
             layout.label(text=line)

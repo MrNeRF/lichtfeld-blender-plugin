@@ -33,11 +33,25 @@ class NativeCompatibility(unittest.TestCase):
                 for output, accepted in [(b"", False), (b"temporal-training-v1", False),
                                          (b"temporal-training-v1\ntemporal-ply-sequence-v1\n", True)]:
                     probe.return_value = types.SimpleNamespace(returncode=0, stdout=output)
+                    advisory = jobs.check_environment(str(path), temp, check_temporal=True)
+                    self.assertTrue(advisory["ok"])
+                    self.assertEqual(not advisory["temporal_warning"], accepted)
                     if accepted:
                         self.assertTrue(jobs.check_environment(str(path), temp, temporal=True)["ok"])
                     else:
                         with self.assertRaisesRegex(ValueError, "Independent frames"):
                             jobs.check_environment(str(path), temp, temporal=True)
+                probe.return_value = types.SimpleNamespace(returncode=1, stdout=b"",
+                                                          stderr=b"Error: Flag could not be matched: capabilities")
+                self.assertIn("Update LichtFeld Studio",
+                              jobs.check_environment(str(path), temp, check_temporal=True)["temporal_warning"])
+                probe.return_value.stderr = b"Failed to initialize runtime"
+                self.assertIn("Could not check",
+                              jobs.check_environment(str(path), temp, check_temporal=True)["temporal_warning"])
+                probe.side_effect = jobs.subprocess.TimeoutExpired("convert", 30)
+                advisory = jobs.check_environment(str(path), temp, check_temporal=True)
+                self.assertTrue(advisory["ok"])
+                self.assertIn("Could not check", advisory["temporal_warning"])
 
     def test_sample_rate_and_evaluation_boundaries(self):
         animation = importlib.import_module(package.__name__ + ".animation_capture")
