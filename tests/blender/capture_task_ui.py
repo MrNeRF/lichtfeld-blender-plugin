@@ -81,6 +81,24 @@ for task, action in [('CAPTURE','lichtfeld.start_training'), ('EXPORT','lichtfel
         assert 'depth_loss_weight' not in fields and 'normal_loss_weight' not in fields
         assert all(call.kwargs.get('capture_only') is True for call in cached.call_args_list)
 
+s.capture_timing = 'RANGE'
+for train, expected in ((True, 'lichtfeld.start_training'), (False, 'lichtfeld.export_dataset')):
+    s.dataset_mode = "CAPTURE" if train else "EXPORT"
+    layout = Layout()
+    with patch.object(ext.preflight, 'cached', return_value=ready), \
+         patch.object(ext.preflight, 'environment', return_value={'backend':True}):
+        ext.draw_training(SimpleNamespace(layout=layout), context)
+    actions = [entry[1] for entry in layout.records if entry[0] == 'operator'
+               and entry[1] in {'lichtfeld.start_training', 'lichtfeld.export_dataset'}]
+    assert actions == [expected], actions
+    assert ('prop', 'capture_timing') in layout.records
+    assert ('prop', 'animation_range') in layout.records
+    assert (('prop', 'iterations') in layout.records) == train
+    assert (('prop', 'animation_live_preview') in layout.records) == train
+    assert (('prop', 'preview_mode') in layout.records) == train
+
+s.capture_timing = 'SINGLE'
+
 # Backend configuration does not hide Task or the dataset-only path.
 s.dataset_mode = 'CAPTURE'
 layout = Layout()
@@ -103,8 +121,8 @@ for checking, errors in [(True,['Checking source and cameras…']), (False,[]),
     value = {**ready, 'checking':checking, 'errors':errors}
     with patch.object(ext.preflight, 'cached', return_value=value), patch.object(ext.preflight, 'issues', return_value=errors):
         ext.draw_training(SimpleNamespace(layout=layout), context)
-    orders.append(layout.records)
-assert all(order == orders[0] for order in orders)
+    orders.append([entry for entry in layout.records if entry[0] != 'label' and entry != ('prop', 'validation_details')])
+assert all(order == orders[0] for order in orders), [set(order).symmetric_difference(orders[0]) for order in orders]
 
 def collect(capture_only):
     work = ext.preflight.collect(bpy.context, capture_only=capture_only)
@@ -122,10 +140,10 @@ backend = area/'fake-backend'
 backend.write_bytes(b'backend')
 prefs.backend_path = str(backend)
 ext.preflight.clear()
-def wait_environment():
+def wait_environment(**options):
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        value = ext.preflight.environment(prefs)
+        value = ext.preflight.environment(prefs, **options)
         ext.poll_jobs()
         if not value.get('checking'):
             return value
@@ -151,6 +169,57 @@ with patch.object(ext.jobs, 'verify_backend', return_value='Verified backend') a
     assert checking.get('checking') and checking.get('backend') and not checking['ok'], checking
     assert wait_environment()['ok']
     assert verify.call_count == 2
+# The preferences warn for a frame range without disabling the backend.
+s.capture_timing = "RANGE"
+s.animation_training = "TEMPORAL"
+with patch.object(ext.jobs, 'verify_backend', return_value='Verified backend'), \
+     patch.object(ext.jobs.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=b'')) as probe, \
+     patch.object(ext.portal_ui, 'account_controls'):
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    advisory = wait_environment(advisory=True)
+    assert advisory['ok'] and advisory['backend'] and advisory['temporal_warning']
+    blocked = wait_environment()
+    assert not blocked['ok'] and blocked['backend'] and 'Independent frames' in blocked['message']
+    assert probe.call_count == 1
+    old_directory = prefs.jobs_directory
+    prefs.jobs_directory = str(area / 'alternate-jobs')
+    assert wait_environment(advisory=True)['temporal_warning']
+    assert probe.call_count == 1
+    prefs.jobs_directory = old_directory
+    s.animation_training = "INDEPENDENT"
+    assert wait_environment()['ok'] and probe.call_count == 1
+    s.animation_training = "TEMPORAL"
+    invalid_folder = area / 'not-a-folder'
+    invalid_folder.touch()
+    prefs.jobs_directory = str(invalid_folder)
+    assert wait_environment()['message'] == "Choose a writable training jobs folder."
+    assert probe.call_count == 1
+    prefs.jobs_directory = old_directory
+    labels = []
+    with patch.object(Layout, 'label', lambda self, **kwargs: labels.append(kwargs)):
+        ext.LichtFeldPreferences.draw(SimpleNamespace(layout=Layout(), backend_path=str(backend),
+                                                     jobs_directory=prefs.jobs_directory), bpy.context)
+    assert any(label.get('icon') == 'ERROR' and 'Update LichtFeld Studio' in label['text'] for label in labels)
+    probe.return_value = SimpleNamespace(returncode=0, stdout=b'temporal-training-v1\ntemporal-ply-sequence-v1\n')
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    assert wait_environment()['ok']
+    assert not wait_environment(advisory=True)['temporal_warning']
+    assert probe.call_count == 2
+    probe.side_effect = OSError("Temporary failure")
+    assert bpy.ops.lichtfeld.verify_installation() == {'FINISHED'}
+    assert 'Could not check' in wait_environment()['message']
+    probe.side_effect = None
+    prefs.jobs_directory = str(area / 'recovery-jobs')
+    assert wait_environment()['ok'] and probe.call_count == 4
+    prefs.jobs_directory = old_directory
+    s.capture_timing = "SINGLE"
+    labels.clear()
+    with patch.object(Layout, 'label', lambda self, **kwargs: labels.append(kwargs)):
+        ext.LichtFeldPreferences.draw(SimpleNamespace(layout=Layout(), backend_path=str(backend),
+                                                     jobs_directory=prefs.jobs_directory), bpy.context)
+    assert not any('Update LichtFeld Studio' in label['text'] for label in labels)
+    assert wait_environment(advisory=True)['ok']
+    assert probe.call_count == 4
 # An explicit verification supersedes an in-flight cached check, including its callback.
 ext.preflight.clear()
 queued = []
@@ -216,3 +285,32 @@ with patch.object(ext.ui_runtime, 'peek', return_value=binding), \
 print('CAPTURE_TASK_ACTIONS_VALIDATION_EXPORT_REUSE_PASS', flush=True)
 s.job_directory = ''
 ext.ui_runtime.clear()
+
+# Load saved values in the exact representation used by the previous Task enum.
+legacy_file = area / 'legacy-animation.blend'
+for name, train in (('Legacy Capture', None), ('Legacy Export', False)):
+    legacy = bpy.data.scenes.new(name).lichtfeld_training
+    legacy['dataset_mode'] = 3
+    if train is not None:
+        legacy['animation_train'] = train
+    legacy.animation_range = 'CUSTOM'
+    legacy.animation_start, legacy.animation_end, legacy.animation_step = -2, 12, 3
+bpy.ops.wm.save_as_mainfile(filepath=str(legacy_file))
+bpy.ops.wm.open_mainfile(filepath=str(legacy_file))
+for name, task in (('Legacy Capture', 'CAPTURE'), ('Legacy Export', 'EXPORT')):
+    legacy = bpy.data.scenes[name].lichtfeld_training
+    assert legacy.dataset_mode == task and legacy.capture_timing == 'RANGE'
+    assert (legacy.animation_range, legacy.animation_start, legacy.animation_end, legacy.animation_step) == (
+        'CUSTOM', -2, 12, 3)
+assert bpy.context.scene.lichtfeld_training.capture_timing == 'SINGLE'
+print('LEGACY_ANIMATION_FILE_MIGRATION_PASS', flush=True)
+
+# Appending a scene must migrate its settings even without a file-load event.
+bpy.ops.wm.open_mainfile(filepath=str(area / 'source.blend'))
+with bpy.data.libraries.load(str(legacy_file), link=False) as (source, target):
+    assert 'Legacy Export' in source.scenes
+    target.scenes = ['Legacy Export']
+appended = target.scenes[0].lichtfeld_training
+assert appended.dataset_mode == 'EXPORT' and appended.capture_timing == 'RANGE'
+assert appended.animation_step == 3
+print('LEGACY_ANIMATION_APPEND_MIGRATION_PASS', flush=True)

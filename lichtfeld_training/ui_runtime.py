@@ -130,12 +130,15 @@ def build(scene, frame, key):
                                            "LichtFeld prepared snapshot", cloud)
         job = frame["job"]
         existing = scene.lichtfeld_training.result_object
+        if existing and existing.is_property_set("lichtfeld_sequence"):
+            existing = None
         previous_result = existing if existing and existing.get("lichtfeld_job_id") != job["id"] else None
         if previous_result:
             existing = None
         if existing is None:
             for index, obj in enumerate(object_steps(scene.objects)):
-                if obj.get("lichtfeld_job_id") == job["id"] and len(obj.users_scene) == 1:
+                if (obj.get("lichtfeld_job_id") == job["id"] and len(obj.users_scene) == 1
+                        and not obj.is_property_set("lichtfeld_sequence")):
                     existing = obj
                     break
                 if index % 50 == 0:
@@ -209,6 +212,7 @@ class Binding:
         self.reader = Observer(directory, external, prepare=blender_fields)
         self.stage = None
         self.frame = None
+        self.sequence_import_attempt = None
         self.max_ms = 0
         self.status = {}
 
@@ -230,10 +234,28 @@ class Binding:
             bpy.data.pointclouds.remove(buffered[1])
 
     def tick(self, scene, deadline=None):
+        from . import animation_preview
+
         settings = scene.lichtfeld_training
         status = self.reader.status
         self.status = status
         phase = status.get("state", "connecting")
+        animation_preview.sync_live(scene, status)
+        job = status.get("job", {})
+        if (phase == "completed" and status.get("sequence_frames") and job.get("animation")
+                and job["id"] == scene.get("lichtfeld_auto_add_sequence")
+                and not self.reader.external and not job.get("capture_only")
+                and job["id"] != self.sequence_import_attempt and job["id"] != scene.get("lichtfeld_linked_sequence_job")):
+            self.sequence_import_attempt = job["id"]
+            try:
+                animation_preview.add_to_scene(scene, settings.job_directory, job)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.reader.error = f"Could not add the saved sequence: {error}"
+        if self.frame and self.frame.get("animation_preview") is not None and (
+                phase != "training animation" or (not self.frame["job"].get("temporal_training") and self.frame["animation_preview"] != status.get("animation_preview"))):
+            self.cancel_stage()
+            self.reader.acknowledge(self.frame["record"]["id"], geometry_ref=self.frame.get("geometry_ref"))
+            self.frame = None
         if status.get("job", {}).get("id"):
             scene["lichtfeld_expected_job"] = status["job"]["id"]
         running = not self.reader.external and phase not in {"completed", "stopped", "failed", "controller_lost"}
@@ -258,7 +280,7 @@ class Binding:
         if best:
             label = "Best evaluated" if best.get("score") else "Last/final valid"
             details.append(f"{label} snapshot: step {counter(best.get('iteration')):,}")
-        if settings.result_object:
+        if settings.result_object and not settings.result_object.is_property_set("lichtfeld_sequence"):
             details.append(f"Shown: step {counter(settings.result_object.get('lichtfeld_iteration', 0)):,}")
             shown = counter(settings.result_object.get("lichtfeld_count", 0))
             available = counter((best or {}).get("count", 0) if phase in {"completed", "stopped", "failed"}
@@ -282,6 +304,13 @@ class Binding:
             capture_total = capture.get("total", len(status.get("job", {}).get("cameras", [])))
             details = [f"Rendering view {capture.get('done', 0)} of {capture_total}"]
             assign(settings, "progress", min(1, counter(capture.get("done", 0)) / max(1, counter(capture_total))))
+        elif phase == "training animation":
+            animation_step = step if status.get("temporal") else counter(status.get("animation_step", 0))
+            animation_steps = counter(status.get("animation_steps", 0)) or total
+            details = [status.get("message", "Training animation")]
+            if animation_steps:
+                details.append(f"Step {animation_step:,} / {animation_steps:,}")
+            assign(settings, "progress", min(1, animation_step / max(1, animation_steps)))
         else:
             assign(settings, "progress", min(1, step / max(1, total)) if total else 0)
         if phase in {"finalizing capture", "exporting dataset"}:
@@ -297,7 +326,8 @@ class Binding:
             frame = self.frame or self.reader.take()
             if frame:
                 self.frame = frame
-                self.stage = build(scene, frame, self.key)
+                self.stage = (animation_preview.live_steps(scene, frame, lambda: self.reader.status)
+                              if frame.get("animation_preview") is not None else build(scene, frame, self.key))
         assign(settings, "importing", self.stage is not None)
         if self.stage is not None:
             deadline = deadline if deadline is not None else time.perf_counter() + 0.003
@@ -347,6 +377,8 @@ def binding(scene):
 
 
 def tick():
+    from . import animation_preview
+
     global _rotation
     dirty = bool(_actions)
     deadline = time.perf_counter() + 0.003
@@ -385,6 +417,7 @@ def tick():
                 current = binding(scene)
                 active.add(scene["lichtfeld_scene_uuid"])
                 current.tick(scene, deadline)
+                dirty = animation_preview.tick(scene, deadline) or dirty
                 signature = (scene.lichtfeld_training.detail, scene.lichtfeld_training.status,
                              scene.lichtfeld_training.importing, current.max_ms)
                 dirty = dirty or signature != getattr(current, "draw_signature", None)
@@ -392,6 +425,7 @@ def tick():
         except Exception as error:
             fail(scene, str(error))
             dirty = True
+    animation_preview.prune(scenes)
     for key in list(_bindings):
         if key not in active:
             _bindings.pop(key).close()
@@ -430,7 +464,7 @@ def reset_for_new_training(scene):
             from .session_cameras import remove_steps
             yield from remove_steps(scene)
             for obj in scene.objects:
-                if obj.get("lichtfeld_result"):
+                if obj.get("lichtfeld_result") and not obj.is_property_set("lichtfeld_sequence"):
                     for layer in scene.view_layers:
                         set_hidden(obj, True, layer)
                 yield
@@ -463,6 +497,9 @@ def cancel_actions():
 
 
 def before_history():
+    from . import animation_preview
+
+    animation_preview.before_history()
     cancel_actions()
     for value in _bindings.values():
         value.cancel_stage()  # Retain the CPU frame and the live reader to retry.
@@ -477,7 +514,10 @@ def clear_cloud_buffers():
 
 
 def clear():
+    from . import animation_preview
     from .visibility import clear as clear_visibility
+
+    animation_preview.clear()
     clear_visibility()
     for value in _bindings.values():
         value.close()

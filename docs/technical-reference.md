@@ -20,6 +20,8 @@ The adapter accesses the training model only at callback safe boundaries. It han
 
 ## Job and dataset files
 
+For temporal animation, the supervisor passes the calibrated capture sequence to a single Studio training job. It checks the training hook's terminal state for the current job ID because Studio can exit successfully after an early stop. A restart uses a fresh output directory when earlier files exist. A stopped job can expose `temporal-partial.ply` for recovery. A completed job records the relative path, size and SHA-256 of `temporal.ply` in the job root's `temporal-result.json` before converting the model into playback frames. A conversion retry uses this record to verify the saved model.
+
 | File or directory | Purpose |
 | --- | --- |
 | `job.json` | Validated job configuration and source/capture settings |
@@ -80,6 +82,8 @@ Rendered-view initialization unprojects valid depth at calibrated pixel centers 
 RGB capture uses Standard encoded sRGB without baking the artistic display look twice. Source look/exposure settings are recorded for display comparison. Ordinary Blender shading and the trainer color view intentionally use different compositing paths; neither changes the stored source image calibration or numerical maps.
 
 ## Preview transport and display
+
+A preview snapshot can carry an empty `cameras` list, including when Studio omits frusta for large observation sets. Blender displays the snapshot geometry with its supplied transform and creates camera helpers only for cameras present in the list.
 
 External-session protocol 1 publishes immutable arrays for means, log scaling, quaternions, opacity logits and canonical SH coefficients. Windows uses named memory mappings; POSIX uses temporary mapped files. Metadata and payloads are validated before opening/importing them. One pending reader frame bounds backlog; acknowledgements allow publishers to retire old resources.
 

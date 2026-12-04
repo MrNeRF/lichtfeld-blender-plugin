@@ -23,6 +23,44 @@ jobs = importlib.import_module(package.__name__ + '.jobs')
 
 
 class NativeCompatibility(unittest.TestCase):
+    def test_temporal_capabilities_are_required_only_for_animated_training(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "studio"
+            path.touch()
+            with patch.object(jobs, "verify_backend", return_value="verified"), patch.object(jobs.subprocess, "run") as probe:
+                self.assertTrue(jobs.check_environment(str(path), temp)["ok"])
+                probe.assert_not_called()
+                for output, accepted in [(b"", False), (b"temporal-training-v1", False),
+                                         (b"temporal-training-v1\ntemporal-ply-sequence-v1\n", True)]:
+                    probe.return_value = types.SimpleNamespace(returncode=0, stdout=output)
+                    advisory = jobs.check_environment(str(path), temp, check_temporal=True)
+                    self.assertTrue(advisory["ok"])
+                    self.assertEqual(not advisory["temporal_warning"], accepted)
+                    if accepted:
+                        self.assertTrue(jobs.check_environment(str(path), temp, temporal=True)["ok"])
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Independent frames"):
+                            jobs.check_environment(str(path), temp, temporal=True)
+                probe.return_value = types.SimpleNamespace(returncode=1, stdout=b"",
+                                                          stderr=b"Error: Flag could not be matched: capabilities")
+                self.assertIn("Update LichtFeld Studio",
+                              jobs.check_environment(str(path), temp, check_temporal=True)["temporal_warning"])
+                probe.return_value.stderr = b"Failed to initialize runtime"
+                self.assertIn("Could not check",
+                              jobs.check_environment(str(path), temp, check_temporal=True)["temporal_warning"])
+                probe.side_effect = jobs.subprocess.TimeoutExpired("convert", 30)
+                advisory = jobs.check_environment(str(path), temp, check_temporal=True)
+                self.assertTrue(advisory["ok"])
+                self.assertIn("Could not check", advisory["temporal_warning"])
+
+    def test_sample_rate_and_evaluation_boundaries(self):
+        animation = importlib.import_module(package.__name__ + ".animation_capture")
+        for rate in (1, 24, 240):
+            animation.validate_temporal_capture(2, rate, False)
+        for args in [(1, 24, False), (2, 0.96, False), (2, 241, False), (2, 24, True)]:
+            with self.assertRaises(ValueError):
+                animation.validate_temporal_capture(*args)
+
     def test_installation_probe_requires_the_canonical_api_check(self):
         version = types.SimpleNamespace(returncode=0, stdout=b'LichtFeld Studio test', stderr=b'')
         for code, output, accepted in ((0, b'LFS_BLENDER_API_READY', True), (0, b'', False), (1, b'', False)):
@@ -81,6 +119,7 @@ class NativeCompatibility(unittest.TestCase):
         bootstrap = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'numerical_runtime')
         exec(compile(ast.Module(body=[bootstrap, node], type_ignores=[]), 'backend_hook.py', 'exec'), namespace)
         bridge = namespace['TrainingBridge'].__new__(namespace['TrainingBridge'])
+        bridge.preview_only = False
         bridge.api_checked = False
         bridge.geometry_checked = False
         bridge.geometry_retry_at = 0
