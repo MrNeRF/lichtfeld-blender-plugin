@@ -7,11 +7,32 @@ import unittest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'lichtfeld_training'))
 from rig_geometry import directions, sample_path, guide_path, seeded_offset, station_directions, repeated_poses, panorama_views_for_step
-from rig_geometry import radial_samples
+from rig_geometry import distance_layer_counts, distance_layer_ratios, radial_samples
 from geometry_maps import convert
 
 
 class GeometryTests(unittest.TestCase):
+    def test_custom_layer_ratios(self):
+        self.assertEqual(distance_layer_ratios(4, 75, '90 70,5 41'), (1, .9, .705, .41))
+        for invalid in (' ', '90 70', '90 90 41', '90 91 41', '100 70 41',
+                        '90 70 .99', '90 70 nan', '90 70 close'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                distance_layer_ratios(4, 75, invalid)
+
+    def test_weighted_layers_preserve_count_and_minimum(self):
+        for layers in (2, 3, 8, 250):
+            for total in (4 * layers, 1000):
+                for weight in (10, 100, 400):
+                    with self.subTest(layers=layers, total=total, weight=weight):
+                        counts = distance_layer_counts(total, layers, weight)
+                        self.assertEqual(len(counts), layers)
+                        self.assertEqual(sum(counts), total)
+                        self.assertGreaterEqual(min(counts), 4)
+                        if weight == 100:
+                            self.assertLessEqual(max(counts) - min(counts), 1)
+                        else:
+                            self.assertEqual(list(counts), sorted(counts, reverse=weight < 100))
+
     def test_panorama_density_counts_full_turn_and_partial_endpoints(self):
         step = math.radians(30)
         for sweep, expected in ((math.tau, 12), (math.pi, 7), (math.pi / 6, 4)):

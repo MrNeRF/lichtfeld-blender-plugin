@@ -360,6 +360,6 @@ for shape, orientation, layers, count, supported in (
     assert ('rig_distance_layers' in names) == supported
     assert ('rig_nearest_percent' in names) == (supported and layers > 1)
     assert ('Use at least four cameras per layer.' in layout.labels) == (supported and count < 4 * layers)
-    assert ('48 cameras across 2 layers' in layout.labels) == (supported and count == 48 and layers == 2)
+    assert ('Views outer to inner: 24 / 24' in layout.labels) == (supported and count == 48 and layers == 2)
 print('RADIAL_DISTANCE_LAYER_CONTROLS_AND_TOTAL_PASS')
 bpy.ops.preferences.addon_disable(module=module)

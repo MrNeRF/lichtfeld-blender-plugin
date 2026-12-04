@@ -477,7 +477,7 @@ def commit(owner, settings, previous, staging, target, recipe):
     if target != final_target:
         bpy.data.objects.remove(target, do_unlink=True)
     copy_reference(staging.lichtfeld_rig_reference, previous.lichtfeld_rig_reference)
-    for key in ('lichtfeld_generated_radius', 'lichtfeld_fit_limited'):
+    for key in ('lichtfeld_generated_radius', 'lichtfeld_fit_limited', 'lichtfeld_inner_ratio', 'lichtfeld_reference_radius'):
         if key in staging:
             previous[key] = staging[key]
         elif key in previous:
@@ -500,7 +500,7 @@ def decode_recipe(encoded):
     for name in ('views', 'rig_rings', 'rig_min', 'rig_max', 'rig_distance',
                  'rig_lens', 'rig_radius', 'rig_mesh_offset', 'rig_grid_distance', 'rig_grid_columns', 'rig_grid_rows', 'rig_phase', 'rig_path_spacing',
                  'rig_position_variation', 'rig_rotation_variation', 'rig_variation_seed',
-                 'rig_distance_layers', 'rig_nearest_percent',
+                 'rig_distance_layers', 'rig_nearest_percent', 'rig_inner_weight',
                  'rig_station_views', 'rig_station_sweep', 'rig_station_min', 'rig_station_max', 'rig_station_rows'):
         if name not in values:continue
         value=values[name]
@@ -532,6 +532,13 @@ def decode_recipe(encoded):
         raise ValueError('Invalid path direction')
     if 'rig_path_link' in values and type(values['rig_path_link']) is not bool:
         raise ValueError('Invalid path link mode')
+    if 'rig_layer_spacing' in values:
+        from . import rig_geometry
+        spacing = values['rig_layer_spacing']
+        layers = values.get('rig_distance_layers', 1)
+        if not isinstance(spacing, str) or not spacing.strip() or len(spacing) > 4096 or layers < 2:
+            raise ValueError('Invalid custom layer spacing')
+        rig_geometry.distance_layer_ratios(layers, values.get('rig_nearest_percent', 75), spacing)
     return values
 
 def restore_legacy_distance(scene):
@@ -729,6 +736,7 @@ def edit_live(owner, context):
         root = bpy.data.objects.new('LichtFeld Live Rig', None)
         owner.live_controller = root
         root[LIVE] = True
+        root['distance_layers'] = recipe.get('rig_distance_layers', 1)
         root['radius'] = radius
         root['phase'] = float(recipe.get('rig_phase', 0))
         root['aim_at_entry'] = tuple(target.location)
