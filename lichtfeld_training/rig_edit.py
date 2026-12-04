@@ -141,10 +141,6 @@ def radial_panorama(settings):
     return settings.rig_mode in RADIAL_MODES and settings.rig_radial_orientation == "PANORAMA"
 
 
-def rotation_variation(settings):
-    return 0 if radial_panorama(settings) else settings.rig_rotation_variation
-
-
 def panorama_stations(settings):
     return radial_panorama(settings) or settings.rig_mode == "PATH" and settings.rig_orientation == "PANORAMA"
 
@@ -555,6 +551,21 @@ def restore_legacy_distance(scene):
     # The old RNA default was absent from the scene but stored in its applied recipe.
     if value is not None and math.isclose(value, 2.8, abs_tol=1e-6):
         settings.rig_distance = value
+
+
+def restore_legacy_jitter(scene):
+    """Discard settings that the old rig mode never applied."""
+    if not scene.is_editable:
+        return
+    settings = scene.lichtfeld_training
+    if (settings.get('lichtfeld_jitter_controls_used') or
+            not (settings.rig_position_variation or settings.rig_rotation_variation)):
+        return
+    if settings.rig_mode not in RADIAL_MODES and settings.rig_position_variation:
+        settings.rig_position_variation = 0
+    if (settings.rig_mode not in RADIAL_MODES or radial_panorama(settings)) and settings.rig_rotation_variation:
+        settings.rig_rotation_variation = 0
+    settings['lichtfeld_jitter_controls_used'] = True
 
 
 def recipe_matches(collection, settings):

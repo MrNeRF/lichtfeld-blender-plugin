@@ -176,10 +176,10 @@ def rig_recipe_values(settings):
             values['rig_layer_spacing'] = ' '.join(settings.rig_layer_spacing.split()) or ' '
         if settings.rig_inner_weight != 100:
             values["rig_inner_weight"] = settings.rig_inner_weight
-    if settings.rig_mode in rig_edit.RADIAL_MODES and settings.rig_position_variation:
+    if settings.rig_position_variation:
         values.update(rig_position_variation=settings.rig_position_variation,
                       rig_variation_seed=settings.rig_variation_seed)
-    if settings.rig_mode in rig_edit.RADIAL_MODES and (jitter := rig_edit.rotation_variation(settings)):
+    if jitter := settings.rig_rotation_variation:
         values.update(rig_rotation_variation=jitter,
                       rig_variation_seed=settings.rig_variation_seed)
     if settings.rig_mode == 'MESH' and settings.rig_mesh_distribution == 'GRID':
@@ -292,6 +292,10 @@ class LichtFeldRigReference(bpy.types.PropertyGroup):
                                 description='Collection used for rig bounds, without restricting captured content')
 
 
+def mark_jitter_controls_used(settings, _context):
+    settings['lichtfeld_jitter_controls_used'] = True
+
+
 class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_reference: PointerProperty(type=LichtFeldRigReference, description='Independent subject used for camera placement; never restricts captured content')
     mode: EnumProperty(name="Workflow", items=[("NEW", "New", "Prepare a dataset or start a new training job"),
@@ -365,11 +369,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         subtype="PERCENTAGE", description="Distribute cameras above the four-per-layer minimum. Below 100%, place more toward the outside; above 100%, place more toward the inside")
     rig_phase: FloatProperty(name="Azimuth offset", subtype="ANGLE", default=0)
     rig_position_variation: FloatProperty(name="Position jitter", default=0, min=0, max=25,
-        subtype='PERCENTAGE', soft_max=10,
-        description="Maximum displacement as a percentage of radial rig radius; scales and rotates with the rig. Apply to update. Does not guarantee coverage or avoid obstacles")
+        subtype='PERCENTAGE', soft_max=10, update=mark_jitter_controls_used,
+        description="Maximum displacement based on radius or sample spacing. Mesh, grid and floor rigs keep their local surface distance. Check coverage after applying")
     rig_rotation_variation: FloatProperty(name="Rotation jitter", default=0, min=0, max=math.radians(15),
-        subtype="ANGLE", soft_max=math.radians(5),
-        description="Maximum angular deviation, including roll, after target aiming. Automatic framing reserves this angle; review coverage after applying")
+        subtype="ANGLE", soft_max=math.radians(5), update=mark_jitter_controls_used,
+        description="Maximum angular deviation, including roll. Panoramic views rotate together around their station. Review coverage after applying")
     rig_variation_seed: IntProperty(name="Seed", default=0, min=0,
         description="Reproduce the same variation patterns by generated camera index; changing names or redrawing does not change the pattern")
     live_radius: FloatProperty(name="Distance from center", min=.01, max=1000000,
@@ -921,7 +925,35 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     station_rotations.append(rotation)
                     yield
         world_yaw = settings.rig_station_shape == 'BAND' and not radial_panorama
-        jitter = rig_edit.rotation_variation(settings) if settings.rig_mode in rig_edit.RADIAL_MODES else 0
+        jitter = recipe.get('rig_rotation_variation', 0)
+        variation = recipe.get('rig_position_variation', 0)
+        seed = recipe.get('rig_variation_seed', 0)
+        floor_sampling = (settings.rig_curve.get('lichtfeld_floor_sampling')
+                          if settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'POINTS' else None)
+        measure_floor_spacing = bool(floor_sampling and settings.rig_curve.get('lichtfeld_floor_station_count'))
+        measured_spacing = []
+        if (measure_floor_spacing or variation and settings.rig_mode not in rig_edit.RADIAL_MODES) and len(points) > 1:
+            from mathutils.kdtree import KDTree
+            tree = KDTree(len(points))
+            for index, point in enumerate(points):
+                tree.insert(point, index)
+                yield
+            tree.balance()
+            for point in points:
+                measured_spacing.append(tree.find_n(point, 2)[1][2])
+                yield
+        placed_points = points
+        if variation and settings.rig_mode not in rig_edit.RADIAL_MODES:
+            placed_points = []
+            for index, point in enumerate(points):
+                spacing = measured_spacing[index] if measured_spacing else floor_sampling[0] if floor_sampling else 0
+                offset = Vector(rig_geometry.seeded_offset(index, seed, spacing * variation / 100))
+                if mesh_directions:
+                    offset -= offset.project(mesh_directions[index])
+                elif floor_sampling:
+                    offset.z = 0
+                placed_points.append(point + offset)
+                yield
         floor = (settings.rig_curve.get('lichtfeld_station_floor')
                  if settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'POINTS' else None)
         collection = bpy.data.collections.new(f"Capture · {floor.name}" if floor else "LichtFeld Capture Cameras")
@@ -948,18 +980,11 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         target = bpy.data.objects.new("LichtFeld Aim Target", None)
         target.empty_display_type = "SPHERE"
         target.show_in_front = True
-        floor_sampling = (settings.rig_curve.get('lichtfeld_floor_sampling')
-                          if settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'POINTS' else None)
         display_size = None
         if floor_sampling:
             spacing, height, _ = floor_sampling
-            if settings.rig_curve.get('lichtfeld_floor_station_count') and len(points) > 1:
-                from mathutils.kdtree import KDTree
-                tree = KDTree(len(points))
-                for index, point in enumerate(points):
-                    tree.insert(point, index)
-                tree.balance()
-                distances = sorted(tree.find_n(point, 2)[1][2] for point in points)
+            if measure_floor_spacing and measured_spacing:
+                distances = sorted(measured_spacing)
                 spacing = distances[len(distances) // 2]
             display_size = min(spacing * .25, height * .18)
         target.empty_display_size = display_size or max((high-low).length * .05, .05)
@@ -968,7 +993,13 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         collection.objects.link(target)
         rig_edit.configure_target(target, settings, aim, follow=uses_aim)
         for index in range(total):
-            position = points[index // len(station_directions)] if station_directions else points[index]
+            sample_index = index // len(station_directions) if station_directions else index
+            position = placed_points[sample_index]
+            rotation_jitter = None
+            if jitter:
+                vector = Vector(rig_geometry.seeded_offset(sample_index, seed, jitter, stream=1))
+                if vector.length:
+                    rotation_jitter = Quaternion(vector.normalized(), vector.length)
             data = bpy.data.cameras.new(f"Capture {index + 1:03d}")
             data.lens = settings.rig_lens
             if display_size is not None:
@@ -1007,6 +1038,8 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     rotation = (station_rotations[index // len(station_directions)] if station_rotations else rotation) @ station_offset
             elif station_directions:
                 rotation = path_rotation @ rotation
+            if rotation_jitter and not uses_aim:
+                rotation = rotation_jitter @ rotation if station_directions else rotation @ rotation_jitter
             obj.rotation_euler = rotation.to_euler()
             if settings.rig_mode == 'PATH' and settings.rig_path_link:
                 rig_edit.link_path(obj, path_curve,
@@ -1014,13 +1047,13 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
             if uses_aim:
                 rig_edit.track(obj, target)
                 if station_directions:
+                    offset = Quaternion((0, 0, 1), yaw) if world_yaw else station_offset
+                    if rotation_jitter:
+                        offset = rotation_jitter @ offset
                     rig_edit.rotate_after_aim(obj, target,
-                        (0, 0, yaw) if world_yaw else station_offset.to_euler('XYZ'),
-                        world=world_yaw)
-            if jitter:
-                vector = Vector(rig_geometry.seeded_offset(index, settings.rig_variation_seed, jitter, stream=1))
-                angles = Quaternion(vector.normalized(), vector.length).to_euler('XYZ') if vector.length else (0, 0, 0)
-                rig_edit.rotate_after_aim(obj, target, angles)
+                        (0, 0, yaw) if world_yaw and not rotation_jitter else offset.to_euler('XYZ'), world=world_yaw)
+                elif rotation_jitter:
+                    rig_edit.rotate_after_aim(obj, target, rotation_jitter.to_euler('XYZ'))
             yield
         repeated = 0
         if capture_sets:
@@ -2689,12 +2722,10 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_lens')
         if uses_aim:
             box.prop(settings, 'rig_aim_offset')
-        if settings.rig_mode in rig_edit.RADIAL_MODES:
-            box.prop(settings, 'rig_position_variation')
-            if not rig_edit.radial_panorama(settings):
-                box.prop(settings, 'rig_rotation_variation')
-            if settings.rig_position_variation or rig_edit.rotation_variation(settings):
-                box.prop(settings, 'rig_variation_seed', text='Seed')
+        box.prop(settings, 'rig_position_variation')
+        box.prop(settings, 'rig_rotation_variation')
+        if settings.rig_position_variation or settings.rig_rotation_variation:
+            box.prop(settings, 'rig_variation_seed', text='Seed')
         box = outer
     if managed:
         wrapped(box, 'Create a separate rig from these settings. Add it to Capture sets when ready.')
@@ -3026,6 +3057,7 @@ def loaded(_):
     for scene in bpy.data.scenes:
         settings = scene.lichtfeld_training
         rig_edit.restore_legacy_distance(scene)
+        rig_edit.restore_legacy_jitter(scene)
         settings.test_render_active = False
         settings.test_render_cancel = False
         settings.test_render_sample = settings.test_render_samples = 0
@@ -3054,6 +3086,7 @@ ui_help.apply(_CLASSES)
 def restore_legacy_rigs():
     for scene in bpy.data.scenes:
         rig_edit.restore_legacy_distance(scene)
+        rig_edit.restore_legacy_jitter(scene)
 
 
 def register():
