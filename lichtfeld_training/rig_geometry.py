@@ -122,6 +122,31 @@ def directions(count, mode, minimum=0.0, maximum=90.0, rings=3, phase=0.0, *, sw
         raise ValueError("Unknown camera distribution")
 
 
+def radial_samples(recipe, radius):
+    """Yield direction, nominal distance and seeded displacement in camera order."""
+    count = recipe['views']
+    mode = recipe['rig_mode']
+    layers = recipe.get('rig_distance_layers', 1)
+    nearest = recipe.get('rig_nearest_percent', 75) / 100
+    if layers < 1 or count // layers < 4:
+        raise ValueError('Use at least four cameras per layer')
+    if layers > 1 and (mode not in {'SPHERE', 'HEMISPHERE'} or not 0 < nearest < 1):
+        raise ValueError('Distance layers need a sphere or cap and a nearer inner layer')
+    phase = recipe.get('rig_phase', 0)
+    seed = recipe.get('rig_variation_seed', 0)
+    variation = recipe.get('rig_position_variation', 0)
+    per_layer, extra = divmod(count, layers)
+    index = 0
+    for layer in range(layers):
+        size = per_layer + (layer < extra)
+        distance = radius if layer == 0 else radius * nearest ** (layer / (layers - 1))
+        layer_phase = phase + layer * math.pi * (3 - math.sqrt(5))
+        for direction in directions(size, mode, recipe.get('rig_min', 0), recipe.get('rig_max', 85),
+                                    recipe.get('rig_rings', 1), layer_phase):
+            yield direction, distance, seeded_offset(index, seed, distance * variation / 100, phase)
+            index += 1
+
+
 def station_view_count(views, shape, rows):
     return views * rows if shape == 'GRID' else views
 

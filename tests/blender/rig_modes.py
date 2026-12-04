@@ -14,6 +14,38 @@ for mode in ('SPHERE','HEMISPHERE','RINGS'):
     assert bpy.ops.lichtfeld.create_rig()=={'FINISHED'}
     points=[tuple(round(v,5) for v in o.location) for o in s.camera_collection.objects if o.type == "CAMERA"]
     assert len(set(points))==48
+# Two distances share one camera budget and the existing rig lifecycle.
+s.rig_mode = 'SPHERE'
+s.rig_auto_fit = False
+s.rig_radius = 8
+s.views = 13
+s.rig_distance_layers = 2
+s.rig_nearest_percent = 50
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+rig = s.camera_collection
+cameras = sorted((o for o in rig.objects if o.type == 'CAMERA'),
+                 key=lambda o: o['lichtfeld_camera_index'])
+assert [round(o.location.length, 4) for o in cameras] == [8] * 7 + [4] * 6
+s.rig_nearest_percent = 90
+assert bpy.ops.lichtfeld.read_rig() == {'FINISHED'} and s.rig_nearest_percent == 50
+assert bpy.ops.lichtfeld.live_rig() == {'FINISHED'}
+s.live_radius = 10
+bpy.context.view_layer.update()
+assert bpy.ops.lichtfeld.live_rig() == {'FINISHED'}
+assert [round(o.location.length, 4) for o in cameras] == [10] * 7 + [5] * 6
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+assert [round(o.location.length, 4) for o in cameras] == [10] * 7 + [5] * 6
+s.rig_distance_layers = 4
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert 'four cameras per layer' in str(error)
+else:
+    raise AssertionError('Undersized distance layers were accepted')
+assert s.camera_collection == rig and len(cameras) == len([o for o in rig.objects if o.type == 'CAMERA'])
+s.rig_distance_layers = 1
+s.rig_auto_fit = True
+print('RADIAL_DISTANCE_LAYERS_LOAD_LIVE_APPLY_AND_REJECT_PASS', flush=True)
 for kind in ('POLY','BEZIER','NURBS'):
     curve=bpy.data.curves.new('Test path','CURVE');curve.dimensions='3D'
     spline=curve.splines.new(kind)

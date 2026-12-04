@@ -133,6 +133,10 @@ def remember_objects(collection, settings):
 RADIAL_MODES = {"SPHERE", "HEMISPHERE", "RINGS"}
 
 
+def supports_distance_layers(settings):
+    return settings.rig_mode in {'SPHERE', 'HEMISPHERE'} and not radial_panorama(settings)
+
+
 def radial_panorama(settings):
     return settings.rig_mode in RADIAL_MODES and settings.rig_radial_orientation == "PANORAMA"
 
@@ -496,11 +500,12 @@ def decode_recipe(encoded):
     for name in ('views', 'rig_rings', 'rig_min', 'rig_max', 'rig_distance',
                  'rig_lens', 'rig_radius', 'rig_mesh_offset', 'rig_grid_distance', 'rig_grid_columns', 'rig_grid_rows', 'rig_phase', 'rig_path_spacing',
                  'rig_position_variation', 'rig_rotation_variation', 'rig_variation_seed',
+                 'rig_distance_layers', 'rig_nearest_percent',
                  'rig_station_views', 'rig_station_sweep', 'rig_station_min', 'rig_station_max', 'rig_station_rows'):
         if name not in values:continue
         value=values[name]
         if type(value) not in (int,float) or not math.isfinite(value):raise ValueError("Invalid rig number: "+name)
-        if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows","rig_grid_columns","rig_grid_rows"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
+        if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows","rig_grid_columns","rig_grid_rows","rig_distance_layers"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
         # RNA owns both the bounds and their float32 representation. Metadata
         # must accept what the native controls write, without a second table.
         prop = properties[name]
@@ -696,14 +701,12 @@ def _live_members(settings, graph):
     count = recipe.get('views', 0)
     if len(cameras) != count or any(o['lichtfeld_camera_index'] != i for i, o in enumerate(cameras)):
         raise ValueError('Apply the rig before live editing: generated camera count or indices changed')
-    directions = rig_geometry.directions(count, recipe['rig_mode'], recipe.get('rig_min', 0),
-        recipe.get('rig_max', 85), recipe.get('rig_rings', 1), recipe.get('rig_phase', 0))
+    samples = rig_geometry.radial_samples(recipe, radius)
     center = None
-    for index, (camera, direction) in enumerate(zip(cameras, directions)):
+    for camera, (direction, distance, jitter) in zip(cameras, samples):
         capture_settings.camera_pose(camera, graph)
         position = camera.matrix_world.translation
-        offset = Vector(direction) * radius + Vector(rig_geometry.seeded_offset(index,
-            recipe.get('rig_variation_seed', 0), radius*recipe.get('rig_position_variation', 0)/100, recipe.get('rig_phase', 0)))
+        offset = Vector(direction) * distance + Vector(jitter)
         center = position - offset if center is None else center
         if ((position - center - offset).length > max(radius * 1e-5, 1e-5) or
                 any(abs(v - 1) > 1e-5 for v in camera.matrix_world.to_scale())):

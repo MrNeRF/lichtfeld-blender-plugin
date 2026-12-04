@@ -7,6 +7,7 @@ import unittest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'lichtfeld_training'))
 from rig_geometry import directions, sample_path, guide_path, seeded_offset, station_directions, repeated_poses, panorama_views_for_step
+from rig_geometry import radial_samples
 from geometry_maps import convert
 
 
@@ -118,6 +119,18 @@ class GeometryTests(unittest.TestCase):
                 self.assertEqual(len({tuple(round(x,10) for x in p) for p in points}),count)
                 for point in points:
                     self.assertAlmostEqual(math.dist((0,0,0),point),1)
+    def test_radial_layers_preserve_legacy_samples_and_cover_the_cap(self):
+        recipe = dict(views=12, rig_mode='HEMISPHERE', rig_min=10, rig_max=70, rig_phase=.25)
+        legacy = list(directions(12, 'HEMISPHERE', 10, 70, phase=.25))
+        self.assertEqual(list(radial_samples(recipe, 8)), [(direction, 8, (0, 0, 0)) for direction in legacy])
+        recipe.update(rig_distance_layers=3, rig_nearest_percent=25)
+        samples = list(radial_samples(recipe, 8))
+        self.assertEqual([radius for _, radius, _ in samples], [8] * 4 + [4] * 4 + [2] * 4)
+        self.assertEqual(len({direction for direction, _, _ in samples}), 12)
+        for direction, _, _ in samples:
+            self.assertTrue(math.sin(math.radians(10)) < direction[2] < math.sin(math.radians(70)))
+        self.assertEqual(samples, list(radial_samples(recipe, 8)))
+
     def test_equal_area_cap_and_full_sphere(self):
         points=list(directions(100,'HEMISPHERE',10,70))
         z=[p[2] for p in points]

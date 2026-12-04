@@ -160,7 +160,7 @@ def strategy_changed(settings, context):
         setattr(settings, name, profile[field] / profile["iterations"])
 
 
-def rig_recipe(settings, applied=None):
+def rig_recipe_values(settings):
     values = {**{name:getattr(settings,name) for name in (
         'rig_mode','views','rig_min','rig_max','rig_rings','rig_distance','rig_phase','rig_lens','rig_orientation','rig_auto_fit','rig_radius','rig_mesh_distribution','rig_mesh_orientation','rig_mesh_offset')},
         'aim_mode':settings.rig_aim_mode, 'aim_position':list(settings.rig_aim_position),
@@ -169,6 +169,9 @@ def rig_recipe(settings, applied=None):
         'curve':settings.rig_curve.name_full if settings.rig_curve else '',
         'mesh':settings.rig_mesh.name_full if settings.rig_mesh else '',
         'capture_framing': capture_settings.framing_signature(settings.id_data, settings)}
+    if rig_edit.supports_distance_layers(settings) and settings.rig_distance_layers > 1:
+        values.update(rig_distance_layers=settings.rig_distance_layers,
+                      rig_nearest_percent=settings.rig_nearest_percent)
     if settings.rig_mode in rig_edit.RADIAL_MODES and settings.rig_position_variation:
         values.update(rig_position_variation=settings.rig_position_variation,
                       rig_variation_seed=settings.rig_variation_seed)
@@ -204,6 +207,11 @@ def rig_recipe(settings, applied=None):
                 values['rig_station_rows'] = settings.rig_station_rows
         if settings.rig_mode == 'PATH' and settings.rig_station_frame != 'GUIDE':
             values['rig_station_frame'] = settings.rig_station_frame
+    return values
+
+
+def rig_recipe(settings, applied=None):
+    values = rig_recipe_values(settings)
     if applied is not None:
         values.update(applied)
     return json.dumps(values, sort_keys=True)
@@ -341,6 +349,10 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Exact distance from the rig reference center; apply to update camera positions")
     rig_distance: FloatProperty(name="Minimum distance factor", default=1.0, min=1.0, max=100,
         description="Set a minimum distance in multiples of the reference bounding radius. Leave at 1 for automatic framing alone, or increase it to give the cameras more room")
+    rig_distance_layers: IntProperty(name="Distance layers", default=1, min=1, max=250,
+        description="Split the total camera count across concentric layers")
+    rig_nearest_percent: FloatProperty(name="Nearest distance", default=75, min=1, max=99,
+        subtype="PERCENTAGE", description="Closest layer as a percentage of the outer distance; close views may crop the subject")
     rig_phase: FloatProperty(name="Azimuth offset", subtype="ANGLE", default=0)
     rig_position_variation: FloatProperty(name="Position jitter", default=0, min=0, max=25,
         subtype='PERCENTAGE', soft_max=10,
@@ -829,7 +841,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         helpers = preflight.capture_helpers(settings)
         capture_sources = ([obj for obj in preflight.selection_objects(context) if preflight.is_surface(obj, helpers)]
                            if settings.scope == 'SELECTION' else None)
-        recipe = rig_recipe(settings)
+        recipe = rig_recipe_values(settings)
         depsgraph = context.evaluated_depsgraph_get()
         low, high = yield from rig_edit.reference_bounds_steps(sources, depsgraph)
         settings = context.scene.lichtfeld_training
@@ -874,12 +886,10 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     points.append(Vector(point))
                 yield
         else:
-            for index, direction in enumerate(rig_geometry.directions(settings.views, settings.rig_mode,
-                    settings.rig_min, settings.rig_max, settings.rig_rings, settings.rig_phase)):
-                point = center + Vector(direction)*radius
+            for direction, distance, jitter in rig_geometry.radial_samples(recipe, radius):
+                point = center + Vector(direction)*distance
                 if settings.rig_position_variation:
-                    point += Vector(rig_geometry.seeded_offset(index, settings.rig_variation_seed,
-                        radius*settings.rig_position_variation/100, settings.rig_phase))
+                    point += Vector(jitter)
                 points.append(point)
                 yield
         if any(not math.isfinite(value) for point in points for value in point):
@@ -1013,7 +1023,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     yield
                 matches = yield from rig_geometry.repeated_poses(poses)
                 repeated = sum(first < len(existing) <= second for first, second in matches)
-        yield from rig_edit.commit(self, settings, previous, collection, target, recipe)
+        yield from rig_edit.commit(self, settings, previous, collection, target, json.dumps(recipe, sort_keys=True))
         if capture_sets and not settings.capture_collections:
             settings.capture_collections.add().collection = capture_sets[0]
         elif not create_separately and previous is None and settings.capture_collections and not preflight.camera_collections(settings):
@@ -1324,6 +1334,8 @@ class LF_OT_read_rig(bpy.types.Operator):
                     setattr(s, name, values[name])
             s.rig_auto_fit = values.get("rig_auto_fit", True)
             s.rig_radius = values.get("rig_radius", 3)
+            s.rig_distance_layers = values.get('rig_distance_layers', 1)
+            s.rig_nearest_percent = values.get('rig_nearest_percent', 75)
             s.rig_path_sampling = values.get('rig_path_sampling', 'COUNT')
             s.rig_path_spacing = values.get('rig_path_spacing', 1)
             s.rig_radial_orientation = values.get('rig_radial_orientation', 'TARGET')
@@ -2534,6 +2546,12 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_auto_fit', text='Auto fit')
         box.prop(settings, 'rig_distance' if settings.rig_auto_fit else 'rig_radius',
                  text='Min. factor' if settings.rig_auto_fit else 'Distance')
+        if rig_edit.supports_distance_layers(settings):
+            rig_field('rig_distance_layers', 'Distance layers')
+            if settings.rig_distance_layers > 1:
+                rig_field('rig_nearest_percent', 'Nearest distance')
+                if settings.views // settings.rig_distance_layers < 4:
+                    wrapped(box, 'Use at least four cameras per layer.')
         if managed and settings.rig_parameter_source == rig:
             radius = rig.get('lichtfeld_generated_radius')
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
