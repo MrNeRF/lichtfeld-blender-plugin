@@ -351,7 +351,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Set a minimum distance in multiples of the reference bounding radius. Leave at 1 for automatic framing alone, or increase it to give the cameras more room")
     rig_distance_layers: IntProperty(name="Distance layers", default=1, min=1, max=250,
         description="Split the total camera count across concentric layers")
-    rig_nearest_percent: FloatProperty(name="Nearest distance", default=75, min=1, max=99,
+    rig_nearest_percent: FloatProperty(name="Near radius", default=75, min=1, max=99,
         subtype="PERCENTAGE", description="Closest layer as a percentage of the outer distance; close views may crop the subject")
     rig_phase: FloatProperty(name="Azimuth offset", subtype="ANGLE", default=0)
     rig_position_variation: FloatProperty(name="Position jitter", default=0, min=0, max=25,
@@ -2548,13 +2548,13 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         if settings.rig_auto_fit:
             box.prop(settings, 'rig_distance', text='Min. factor')
         elif layered:
-            rig_field('rig_radius', 'Outer distance')
+            rig_field('rig_radius', 'Outer radius')
         else:
             box.prop(settings, 'rig_radius', text='Distance')
         if rig_edit.supports_distance_layers(settings):
             rig_field('rig_distance_layers', 'Distance layers')
         if layered:
-            rig_field('rig_nearest_percent', 'Nearest distance')
+            rig_field('rig_nearest_percent', 'Near radius')
             if settings.views < 4 * settings.rig_distance_layers:
                 wrapped(box, 'Use at least four cameras per layer.')
             else:
