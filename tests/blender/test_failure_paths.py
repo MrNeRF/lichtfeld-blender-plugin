@@ -513,6 +513,83 @@ class FailurePaths(unittest.TestCase):
 
 
 class PreviewRegressions(unittest.TestCase):
+    def test_completed_temporal_job_reads_geometry_without_live_client(self):
+        geometry = importlib.import_module("lichtfeld_sessions.geometry")
+        with tempfile.TemporaryDirectory() as directory:
+            root = previous_job(directory)
+            job = core.read_json(root / "job.json")
+            job["temporal_training"] = True
+            core.atomic_json(root / "job.json", job)
+            preview = root / "preview"
+            publisher = Mock(root=preview)
+            transform = np.eye(4)
+            transform[0, 3] = 3
+            geometry.publish(publisher, {"schema": 1, "cameras": [], "model_to_data": transform.tolist()})
+            reference = publisher.update.call_args.kwargs["geometry"]
+            core.atomic_json(root / "runtime.json", {"session_directory": str(preview), "geometry": reference})
+            core.atomic_json(root / "state.json", {"state": "completed", "updated": time.time()})
+            with patch.object(reader, "SessionClient", side_effect=PermissionError(5, "Access denied")) as client:
+                observer = reader.Observer(root)
+                try:
+                    observer.commands.put("import_best")
+                    deadline = time.monotonic() + 3
+                    frame = None
+                    while frame is None and time.monotonic() < deadline:
+                        frame = observer.take()
+                        time.sleep(.01)
+                    self.assertIsNotNone(frame, observer.error)
+                    np.testing.assert_array_equal(frame["geometry"]["model_to_data"], transform)
+                    client.assert_not_called()
+                finally:
+                    observer.close()
+                    observer.thread.join(3)
+
+    def test_temporal_conversion_does_not_refresh_retired_preview_client(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = previous_job(directory)
+            job = core.read_json(root / "job.json")
+            job["temporal_training"] = True
+            core.atomic_json(root / "job.json", job)
+            core.atomic_json(root / "runtime.json", {"session_directory": str(root / "preview")})
+            core.atomic_json(root / "state.json", {"state": "training animation", "updated": time.time()})
+            live_client = Mock()
+            with patch.object(reader, "SessionClient", return_value=live_client) as client:
+                observer = reader.Observer(root)
+                try:
+                    deadline = time.monotonic() + 3
+                    while observer.status.get("state") != "training animation" and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertEqual(observer.status.get("state"), "training animation")
+                    live_client.touch.assert_called()
+                    core.atomic_json(root / "state.json", {"state": "converting animation", "updated": time.time()})
+                    deadline = time.monotonic() + 3
+                    while observer.status.get("state") != "converting animation" and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertEqual(observer.status.get("state"), "converting animation")
+                    live_client.close.assert_called_once()
+                    touches = live_client.touch.call_count
+                    live_client.touch.side_effect = PermissionError(5, "Cannot atomically publish metadata")
+                    observer.commands.put("import_best")
+                    deadline = time.monotonic() + 3
+                    frame = None
+                    while frame is None and time.monotonic() < deadline:
+                        frame = observer.take()
+                        time.sleep(.01)
+                    self.assertIsNotNone(frame)
+                    self.assertEqual(frame["record"]["id"], core.read_json(root / "best.json")["id"])
+                    core.atomic_json(root / "state.json", {"state": "completed", "updated": time.time()})
+                    deadline = time.monotonic() + 3
+                    while observer.status.get("state") != "completed" and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    self.assertEqual(observer.status.get("state"), "completed")
+                    self.assertFalse(observer.status_error)
+                    client.assert_called_once()
+                    live_client.close.assert_called_once()
+                    self.assertEqual(live_client.touch.call_count, touches)
+                finally:
+                    observer.close()
+                    observer.thread.join(3)
+
     def test_settling_keeps_status_current_then_reads_latest_snapshot(self):
         with tempfile.TemporaryDirectory() as directory:
             root = previous_job(directory)

@@ -9,7 +9,7 @@ import time
 from lichtfeld_sessions.transport import TERMINAL, SessionClient, read_json, read_snapshot, process_alive, validate_session, validate_result, session_liveness, artifact_path, verified_artifact
 from .job_control import Controller
 from lichtfeld_sessions.geometry import FLIP, IDENTITY, validate as validate_geometry, load as load_geometry
-from .bridge_core import read_job_json
+from .bridge_core import TERMINAL as LOCAL_TERMINAL, read_job_json
 
 SH3_TAIL_START = 7
 SH3_TAIL_ATTRIBUTES = 6
@@ -266,6 +266,12 @@ class Observer:
                                            ("session_directory", "geometry", "preview", "preview_error", "preview_seconds")
                                            if k in child_runtime}}
                         directory = runtime.get("session_directory")
+                        phase = state.get("state", "preparing")
+                        terminal = phase in LOCAL_TERMINAL
+                        preview_finished = job.get("temporal_training") and (
+                            phase == "converting animation" or terminal or runtime.get("terminal_state") in LOCAL_TERMINAL)
+                        if preview_finished:
+                            directory = None
                         if directory != client_directory:
                             if client:
                                 try:
@@ -325,8 +331,6 @@ class Observer:
                             self.command_pending = command
                             self.command_deadline = time.monotonic() + command["expires"] - command["created"]
                             self.command_error = ""
-                        phase = state.get("state", "preparing")
-                        terminal = phase in {"completed", "stopped", "failed"}
                         if terminal:
                             self.command_pending = None
                             self.command_backlog.clear()
@@ -374,7 +378,8 @@ class Observer:
                         snapshot["pending_command"] = self.command_pending.get("action") if self.command_pending else None
                         self.status = snapshot
                         record = (snapshot["best"] if self.force_best or self.follow_best else
-                                  state.get("result") if terminal else runtime.get("preview"))
+                                  state.get("result") if terminal else
+                                  None if preview_finished else runtime.get("preview"))
                         if not terminal and not runtime.get("previews_enabled", True) and not self.force_best:
                             record = None
                         root = self.root
