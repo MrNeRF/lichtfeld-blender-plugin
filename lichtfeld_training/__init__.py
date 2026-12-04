@@ -160,7 +160,7 @@ def strategy_changed(settings, context):
         setattr(settings, name, profile[field] / profile["iterations"])
 
 
-def rig_recipe(settings, applied=None):
+def rig_recipe_values(settings):
     values = {**{name:getattr(settings,name) for name in (
         'rig_mode','views','rig_min','rig_max','rig_rings','rig_distance','rig_phase','rig_lens','rig_orientation','rig_auto_fit','rig_radius','rig_mesh_distribution','rig_mesh_orientation','rig_mesh_offset')},
         'aim_mode':settings.rig_aim_mode, 'aim_position':list(settings.rig_aim_position),
@@ -169,6 +169,13 @@ def rig_recipe(settings, applied=None):
         'curve':settings.rig_curve.name_full if settings.rig_curve else '',
         'mesh':settings.rig_mesh.name_full if settings.rig_mesh else '',
         'capture_framing': capture_settings.framing_signature(settings.id_data, settings)}
+    if rig_edit.supports_distance_layers(settings) and settings.rig_distance_layers > 1:
+        values.update(rig_distance_layers=settings.rig_distance_layers,
+                      rig_nearest_percent=settings.rig_nearest_percent)
+        if settings.rig_custom_layer_spacing:
+            values['rig_layer_spacing'] = ' '.join(settings.rig_layer_spacing.split()) or ' '
+        if settings.rig_inner_weight != 100:
+            values["rig_inner_weight"] = settings.rig_inner_weight
     if settings.rig_mode in rig_edit.RADIAL_MODES and settings.rig_position_variation:
         values.update(rig_position_variation=settings.rig_position_variation,
                       rig_variation_seed=settings.rig_variation_seed)
@@ -204,6 +211,11 @@ def rig_recipe(settings, applied=None):
                 values['rig_station_rows'] = settings.rig_station_rows
         if settings.rig_mode == 'PATH' and settings.rig_station_frame != 'GUIDE':
             values['rig_station_frame'] = settings.rig_station_frame
+    return values
+
+
+def rig_recipe(settings, applied=None):
+    values = rig_recipe_values(settings)
     if applied is not None:
         values.update(applied)
     return json.dumps(values, sort_keys=True)
@@ -341,6 +353,16 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Exact distance from the rig reference center; apply to update camera positions")
     rig_distance: FloatProperty(name="Minimum distance factor", default=1.0, min=1.0, max=100,
         description="Set a minimum distance in multiples of the reference bounding radius. Leave at 1 for automatic framing alone, or increase it to give the cameras more room")
+    rig_distance_layers: IntProperty(name="Distance layers", default=1, min=1, max=250, soft_max=8,
+        description="Split the total camera count across concentric layers")
+    rig_nearest_percent: FloatProperty(name="Near radius", default=75, min=1, max=99,
+        subtype="PERCENTAGE", description="Closest layer as a percentage of the outer distance; close views may crop the subject")
+    rig_custom_layer_spacing: BoolProperty(name="Custom spacing", default=False,
+        description="Set each inner radius as a percentage of the outer radius, ordered outside in")
+    rig_layer_spacing: StringProperty(name="Inner radii (%)", maxlen=4096,
+        description="Enter one percentage of the outer radius per inner layer, separated by spaces, in descending order. Example for three layers: 80 55")
+    rig_inner_weight: FloatProperty(name="Inner weight", default=100, min=10, max=400,
+        subtype="PERCENTAGE", description="Distribute cameras above the four-per-layer minimum. Below 100%, place more toward the outside; above 100%, place more toward the inside")
     rig_phase: FloatProperty(name="Azimuth offset", subtype="ANGLE", default=0)
     rig_position_variation: FloatProperty(name="Position jitter", default=0, min=0, max=25,
         subtype='PERCENTAGE', soft_max=10,
@@ -829,7 +851,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         helpers = preflight.capture_helpers(settings)
         capture_sources = ([obj for obj in preflight.selection_objects(context) if preflight.is_surface(obj, helpers)]
                            if settings.scope == 'SELECTION' else None)
-        recipe = rig_recipe(settings)
+        recipe = rig_recipe_values(settings)
         depsgraph = context.evaluated_depsgraph_get()
         low, high = yield from rig_edit.reference_bounds_steps(sources, depsgraph)
         settings = context.scene.lichtfeld_training
@@ -874,13 +896,8 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     points.append(Vector(point))
                 yield
         else:
-            for index, direction in enumerate(rig_geometry.directions(settings.views, settings.rig_mode,
-                    settings.rig_min, settings.rig_max, settings.rig_rings, settings.rig_phase)):
-                point = center + Vector(direction)*radius
-                if settings.rig_position_variation:
-                    point += Vector(rig_geometry.seeded_offset(index, settings.rig_variation_seed,
-                        radius*settings.rig_position_variation/100, settings.rig_phase))
-                points.append(point)
+            for direction, distance, jitter in rig_geometry.radial_samples(recipe, radius):
+                points.append(center + Vector(direction) * distance + Vector(jitter))
                 yield
         if any(not math.isfinite(value) for point in points for value in point):
             raise ValueError("Camera positions must be finite")
@@ -912,6 +929,11 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         self.collection = collection
         if settings.rig_mode not in {'PATH', 'MESH'}:
             collection['lichtfeld_generated_radius'] = radius
+            if (layers := recipe.get('rig_distance_layers', 1)) > 1:
+                ratios = rig_geometry.distance_layer_ratios(layers, recipe['rig_nearest_percent'],
+                                                           recipe.get('rig_layer_spacing', ''))
+                collection['lichtfeld_inner_ratio'] = ratios[-1]
+                collection['lichtfeld_reference_radius'] = (high - low).length / 2
             collection['lichtfeld_fit_limited'] = bool(settings.rig_auto_fit and 1.0 < settings.rig_distance < fit)
         prepared_reference = collection.lichtfeld_rig_reference
         if reference.mode == 'UNSET':
@@ -1013,7 +1035,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
                     yield
                 matches = yield from rig_geometry.repeated_poses(poses)
                 repeated = sum(first < len(existing) <= second for first, second in matches)
-        yield from rig_edit.commit(self, settings, previous, collection, target, recipe)
+        yield from rig_edit.commit(self, settings, previous, collection, target, json.dumps(recipe, sort_keys=True))
         if capture_sets and not settings.capture_collections:
             settings.capture_collections.add().collection = capture_sets[0]
         elif not create_separately and previous is None and settings.capture_collections and not preflight.camera_collections(settings):
@@ -1324,6 +1346,11 @@ class LF_OT_read_rig(bpy.types.Operator):
                     setattr(s, name, values[name])
             s.rig_auto_fit = values.get("rig_auto_fit", True)
             s.rig_radius = values.get("rig_radius", 3)
+            s.rig_distance_layers = values.get('rig_distance_layers', 1)
+            s.rig_nearest_percent = values.get('rig_nearest_percent', 75)
+            s.rig_inner_weight = values.get('rig_inner_weight', 100)
+            s.rig_custom_layer_spacing = 'rig_layer_spacing' in values
+            s.rig_layer_spacing = values.get('rig_layer_spacing', '')
             s.rig_path_sampling = values.get('rig_path_sampling', 'COUNT')
             s.rig_path_spacing = values.get('rig_path_spacing', 1)
             s.rig_radial_orientation = values.get('rig_radial_orientation', 'TARGET')
@@ -2424,7 +2451,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.label(text='Finish interrupted rig edit' if finishing else 'Live rig · changes are immediate', icon='ORIENTATION_GIMBAL')
         controls = box.column()
         controls.enabled = not finishing
-        controls.prop(settings, 'live_radius', text='Distance')
+        controls.prop(settings, 'live_radius', text='Outer radius' if controller.get('distance_layers', 1) > 1 else 'Distance')
         controls.prop(settings, 'live_phase')
         target = settings.rig_aim
         follow = target.constraints.get(rig_edit.FOLLOW) if target else None
@@ -2507,7 +2534,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             column.label(text=label)
             column.prop(settings, name, text='')
         else:
-            box.prop(settings, name)
+            box.prop(settings, name, text=label)
 
     box.prop(settings, 'rig_mode', text='Shape')
     if settings.rig_mode in rig_edit.RADIAL_MODES:
@@ -2531,16 +2558,53 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
         box.prop(settings, 'rig_path_spacing', text='Spacing')
     if settings.rig_mode not in {'PATH', 'MESH'}:
+        layered = rig_edit.supports_distance_layers(settings) and settings.rig_distance_layers > 1
         box.prop(settings, 'rig_auto_fit', text='Auto fit')
-        box.prop(settings, 'rig_distance' if settings.rig_auto_fit else 'rig_radius',
-                 text='Min. factor' if settings.rig_auto_fit else 'Distance')
+        if settings.rig_auto_fit:
+            box.prop(settings, 'rig_distance', text='Min. factor')
+        elif layered:
+            rig_field('rig_radius', 'Outer radius')
+        else:
+            box.prop(settings, 'rig_radius', text='Distance')
+        if rig_edit.supports_distance_layers(settings):
+            rig_field('rig_distance_layers', 'Distance layers')
+        if layered:
+            rig_field('rig_custom_layer_spacing', 'Custom spacing')
+            if settings.rig_custom_layer_spacing:
+                box.prop(settings, 'rig_layer_spacing', text='Inner radii (%)')
+                layers = settings.rig_distance_layers
+                try:
+                    rig_geometry.distance_layer_ratios(layers, settings.rig_nearest_percent,
+                                                       settings.rig_layer_spacing or ' ')
+                except ValueError as error:
+                    wrapped(box, str(error))
+            else:
+                rig_field('rig_nearest_percent', 'Near radius')
+            rig_field('rig_inner_weight', 'Inner weight')
+            try:
+                counts = rig_geometry.distance_layer_counts(settings.views, settings.rig_distance_layers,
+                                                            settings.rig_inner_weight)
+            except ValueError:
+                wrapped(box, 'Use at least four cameras per layer.')
+            else:
+                counts_text = ' / '.join(map(str, counts)) if len(counts) <= 8 else f'{counts[0]} / ... / {counts[-1]} ({len(counts)} layers)'
+                wrapped(box, f'Views outer to inner: {counts_text}')
         if managed and settings.rig_parameter_source == rig:
             radius = rig.get('lichtfeld_generated_radius')
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
                 units = context.scene.unit_settings
                 distance = bpy.utils.units.to_string(units.system, 'LENGTH', radius * (units.scale_length if units.system != 'NONE' else 1),
                                                      precision=4)
-                box.label(text=f'Last distance: {distance.rstrip()}')
+                inner_ratio = rig.get('lichtfeld_inner_ratio')
+                if isinstance(inner_ratio, (int, float)) and 0 < inner_ratio < 1:
+                    inner = bpy.utils.units.to_string(
+                        units.system, 'LENGTH', radius * inner_ratio * (units.scale_length if units.system != 'NONE' else 1),
+                        precision=4)
+                    box.label(text=f'Last outer / inner: {distance.rstrip()} / {inner.rstrip()}')
+                    if radius * inner_ratio < rig.get('lichtfeld_reference_radius', 0):
+                        wrapped(box, 'Inner cameras may enter the subject bounds.')
+                else:
+                    box.label(text=f'Last distance: {distance.rstrip()}')
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
