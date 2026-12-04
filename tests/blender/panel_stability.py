@@ -346,4 +346,20 @@ for facing in ('GUIDE','PATH','TARGET'):
     assert ('rig_aim_mode' in fields)==(facing=='TARGET')
     assert ('rig_aim_offset' in fields)==(facing=='TARGET')
 print('PATH_REVERSE_ONLY_SHOWN_FOR_PATH_VIEWING_PASS')
+for shape, orientation, layers, count, supported in (
+        ('SPHERE', 'TARGET', 1, 48, True),
+        ('SPHERE', 'TARGET', 2, 48, True),
+        ('HEMISPHERE', 'TARGET', 3, 10, True),
+        ('SPHERE', 'PANORAMA', 2, 48, False),
+        ('RINGS', 'TARGET', 2, 48, False),
+        ('PATH', 'TARGET', 2, 48, False)):
+    s.rig_mode, s.rig_radial_orientation, s.rig_distance_layers, s.views = shape, orientation, layers, count
+    layout = Layout()
+    ext.draw_capture_cameras(layout, context, s, ready, False, lambda box,text:box.label(text=text))
+    names = dict(layout.fields)
+    assert ('rig_distance_layers' in names) == supported
+    assert ('rig_nearest_percent' in names) == (supported and layers > 1)
+    assert ('Use at least four cameras per layer.' in layout.labels) == (supported and count < 4 * layers)
+    assert ('48 cameras across 2 layers' in layout.labels) == (supported and count == 48 and layers == 2)
+print('RADIAL_DISTANCE_LAYER_CONTROLS_AND_TOTAL_PASS')
 bpy.ops.preferences.addon_disable(module=module)

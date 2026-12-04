@@ -2519,7 +2519,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             column.label(text=label)
             column.prop(settings, name, text='')
         else:
-            box.prop(settings, name)
+            box.prop(settings, name, text=label)
 
     box.prop(settings, 'rig_mode', text='Shape')
     if settings.rig_mode in rig_edit.RADIAL_MODES:
@@ -2543,15 +2543,22 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
         box.prop(settings, 'rig_path_spacing', text='Spacing')
     if settings.rig_mode not in {'PATH', 'MESH'}:
+        layered = rig_edit.supports_distance_layers(settings) and settings.rig_distance_layers > 1
         box.prop(settings, 'rig_auto_fit', text='Auto fit')
-        box.prop(settings, 'rig_distance' if settings.rig_auto_fit else 'rig_radius',
-                 text='Min. factor' if settings.rig_auto_fit else 'Distance')
+        if settings.rig_auto_fit:
+            box.prop(settings, 'rig_distance', text='Min. factor')
+        elif layered:
+            rig_field('rig_radius', 'Outer distance')
+        else:
+            box.prop(settings, 'rig_radius', text='Distance')
         if rig_edit.supports_distance_layers(settings):
             rig_field('rig_distance_layers', 'Distance layers')
-            if settings.rig_distance_layers > 1:
-                rig_field('rig_nearest_percent', 'Nearest distance')
-                if settings.views // settings.rig_distance_layers < 4:
-                    wrapped(box, 'Use at least four cameras per layer.')
+        if layered:
+            rig_field('rig_nearest_percent', 'Nearest distance')
+            if settings.views < 4 * settings.rig_distance_layers:
+                wrapped(box, 'Use at least four cameras per layer.')
+            else:
+                wrapped(box, f'{settings.views:,} cameras across {settings.rig_distance_layers:,} layers')
         if managed and settings.rig_parameter_source == rig:
             radius = rig.get('lichtfeld_generated_radius')
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
