@@ -2402,9 +2402,8 @@ def draw_rig_actions(layout, settings, pending, *, edit=False):
         layout.operator('lichtfeld.live_rig', text='Finish live editing', icon='CHECKMARK')
         return
     row = layout.row(align=True)
-    if managed and settings.rig_parameter_source != rig:
-        row.operator('lichtfeld.read_rig', text='Load selected rig', icon='IMPORT')
-    elif not rig or edit or managed and (pending or settings.rig_mode == 'PATH'):
+    if (not managed or settings.rig_parameter_source == rig) and (
+            not rig or edit or managed and (pending or settings.rig_mode == 'PATH')):
         row.operator('lichtfeld.create_rig', text='Apply to current rig' if managed and edit else 'Apply rig changes' if managed else 'Create camera rig')
         if managed and pending:
             row.operator('lichtfeld.read_rig', text='Revert', icon='LOOP_BACK')
@@ -2437,6 +2436,9 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.operator('lichtfeld.live_rig', text='Finish live editing', icon='CHECKMARK')
         return
     box.prop(settings, 'camera_collection', text='Edit rig' if settings.capture_collections else 'Camera set')
+    unloaded = managed and settings.rig_parameter_source != rig
+    if unloaded:
+        box.operator('lichtfeld.read_rig', icon='IMPORT')
     capture_sets = preflight.camera_collections(settings)
     collection_count = len(capture_sets)
     include_edited = managed and rig not in capture_sets
@@ -2466,7 +2468,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                   icon='BLANK1')
     if rig:
         status = ('Updating setup…' if settings.operation_busy else
-                  'Load selected rig before editing' if managed and settings.rig_parameter_source != rig else
+                  'Load selected rig before editing' if unloaded else
                   'Rig/framing changes need Apply' if rig_changed else '')
         if status or not settings.capture_collections:
             box.label(text=status or ('Checking cameras…' if ready.get('checking') else
@@ -2474,7 +2476,6 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         additional = len(ready['cameras']) - ready.get('generated_cameras', 0)
         if managed and not settings.capture_collections and additional > 0:
             box.label(text=f"{ready.get('generated_cameras', 0):,} generated · {additional:,} additional", icon='BLANK1')
-        unloaded = managed and settings.rig_parameter_source != rig
         if managed and not unloaded:
             draw_capture_reference(box, rig)
         title = 'Rig settings' if managed else 'Create a rig'

@@ -51,7 +51,7 @@ class Layout:
         properties = SimpleNamespace()
         self.operator_properties.append((name, properties))
         return properties
-context = SimpleNamespace(scene=bpy.context.scene, view_layer=bpy.context.view_layer, region=SimpleNamespace(width=240))
+context = SimpleNamespace(scene=bpy.context.scene, view_layer=bpy.context.view_layer, region=SimpleNamespace(width=240), preferences=bpy.context.preferences, active_object=bpy.context.active_object)
 orders = []
 for checking, errors, changed in ((True, ["Checking source and cameras…"], False),
     (False, [], False), (False, ["Save the latest changes before capture."], True),
@@ -94,7 +94,7 @@ for source in ('UNLOADED','LOADED','NEW'):
     s.rig_parameter_source=rig if source=='LOADED' else None
     for closed in (False,True):
         bpy.context.window_manager.lichtfeld_panels.setup_content = bpy.context.window_manager.lichtfeld_panels.setup_cameras = bpy.context.window_manager.lichtfeld_panels.setup_output = bpy.context.window_manager.lichtfeld_panels.setup_training = not closed
-        for edit in ((False,True) if source=='LOADED' and not closed else (False,)):
+        for edit in ((False,True) if source!='NEW' and not closed else (False,)):
             bpy.context.window_manager.lichtfeld_panels.rig_generator=edit
             busy_orders=[]
             for busy in (False,True,False):
@@ -103,6 +103,10 @@ for source in ('UNLOADED','LOADED','NEW'):
                 with patch.object(ext.preflight,'cached',return_value=busy_ready),patch.object(ext.preflight,'issues',return_value=[]),patch.object(ext,'preferences',return_value=None), patch.object(ext.preflight, 'environment', return_value={'backend': True, 'ok': True}):
                     ext.draw_training(SimpleNamespace(layout=layout),context)
                 busy_orders.append((layout.fields,layout.rows,layout.operations))
+                if not closed and source == 'UNLOADED':
+                    selector = dict(layout.fields)['camera_collection']
+                    load_rows = [row for name, row in layout.operations if name == 'lichtfeld.read_rig']
+                    assert load_rows == [selector + 1], load_rows
                 if busy:
                     assert 'setup_cameras' in dict(layout.fields)
                     if source!='NEW' and not closed:
