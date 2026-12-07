@@ -20,6 +20,60 @@ Save the source `.blend` before capture. Blender creates an isolated saved copy 
 2. In **Capture**, choose what to render. In **Cameras**, pick a camera collection or create a rig around your subject.
 3. Use **Check framing** to inspect a few cameras. Save the scene, then choose **Capture and start training**.
 
+## Capture an animation
+
+In **Capture / Train**, choose **Capture and train** or **Generate dataset only**. Open **Capture** and set **Frames** to **Frame range**. **Single frame** uses the current timeline frame. Use **Scene range** or choose **Custom range** to set **Start** and **End** independently. Set **Frame step** in **Capture**. The panel shows the number of frames, cameras and images before you start. A step of 2 samples every other frame, starting at **Start**. Choose cameras that cover the subject throughout the range, then save the scene and start capture. The action shows how many frames it will capture.
+
+Blender creates one calibrated dataset per sampled frame from the saved scene. The panel shows the current frame and how many of its camera views have rendered. **Stop capture** preserves each completed dataset. **Resume capture** uses the frozen scene for the remaining frames.
+
+LichtFeld Studio trains the datasets as a batch. The panel shows the current frame and, when available, its training steps. **Show live splat** in **Live preview** displays snapshots of the model as that frame trains. Use **Show source** to inspect the original scene. For independent frames, **Stop training** asks Studio to stop and report finished frames. **Retry unfinished frames** reuses the datasets and any confirmed PLYs. When the job finishes, **Open splat sequence** opens the PLY files and `sequence.json`, which maps each file to its Blender frame and time. Check framing and Render test operate on the current frame. A Capture region is frozen when the job starts, so position it to contain the subject throughout the range.
+
+For an image dataset sequence, choose **Generate dataset only** and select the export folder. Blender exports one reusable dataset per sampled frame and writes `sequence.json` with the frame and time mapping. This mode works without a configured LichtFeld Studio executable.
+
+When the job finishes, choose **Preview animation** and scrub the Blender timeline. The preview hides other geometry in the job's capture view layer. Use **Show source** and **Show splat** to compare them, and choose Material Preview to inspect the splat appearance. Each sample holds until the next, and the last holds through the configured end frame. The panel shows which sample is loading or visible. **Stop preview** or saving the scene restores source visibility and removes the temporary viewport object.
+
+
+When either animation training mode finishes, Blender adds one Gaussian splat object to the Outliner automatically. **Add sequence to scene** restores a removed result or selects the existing object. Save the Blender project to keep the object, its transform and its link to the job's PLY files. Keep those files with the project. The object holds each pose until the next captured Blender frame and is empty outside the capture range. **Preview animation** remains available for a temporary inspection.
+
+Scrubbing loads the selected sample in the background. During playback the last loaded pose stays visible while Blender prepares the next one. Saving or rendering waits for the exact sample at the current frame. When inspecting a completed job through **Open job…**, choose **Add sequence to scene** to insert its object.
+
+If a sample file is missing or fails its integrity check, Blender reports the error and displays an empty splat for that frame. Restore the original PLY and revisit the frame to reload it.
+
+For **View → Viewport Render Animation**, enable **View → Wait for Splat Frames** first. Blender runs viewport capture separately from its regular render callbacks. Turn the option off afterwards to resume background loading while scrubbing. Regular renders and saving already wait automatically.
+
+The saved Blender file includes the currently displayed point cloud. Enable the extension on every machine that renders the animation and make the job folder available there. For interactive animation rendering, Blender’s **Render → Lock Interface** prevents viewport edits while the render updates the splat.
+
+### Train one animated splat
+
+In **Capture**, choose **Frame range**, set the range and frame step, and select
+**Temporal 4DGS** under **Animation training**. Turn off **Evaluate model** and
+select a Studio build that supports temporal training and PLY sequence conversion.
+Use at least two sampled frames at an effective rate of 1–240 FPS. The trainer
+uses fixed camera calibration and appearance. Its iteration budget applies to
+the entire animation. **Independent frames** keeps the separate per-frame jobs.
+
+**Automatic temporal steps** is on by default and uses 100 steps per captured frame, with a minimum
+of 6,000. For example, 24 captured frames use 6,000 steps and 74 use 7,400,
+regardless of camera count. Frame step affects how many frames are captured.
+Turn the option off to enter a fixed step count.
+
+During temporal training the panel reports the sampled frame. The live splat
+shows the pose at the time of its snapshot, so the frame can jump between updates.
+The job retains the animated model as `temporal.ply` in the training attempt's
+output folder. A restart uses a new folder if the previous output is occupied. Studio also samples
+it into the job's `splats` folder for Blender timeline playback. In-between
+Blender frames hold the preceding sampled frame.
+
+**Show live splat** controls whether Blender requests and displays snapshots. The panel labels the training step and the Blender timeline frame shown. Camera calibration and appearance correction are fixed during optimization. Blender exports the evaluated camera poses for each capture time.
+
+To load the converted folder through Studio’s sequencer MCP command, pass the FPS from its sequence manifest.
+
+If training stops early, the panel shows **Stopped** and the step reached. When Studio saves a partial model, choose **Open partial PLY folder** to find `temporal-partial.ply` for that attempt. Blender adds the playback object after a completed training and conversion. **Restart temporal training** starts a fresh optimization from the saved captures.
+
+The temporal playback folder contains a Studio manifest listing the sampled PLY files. Blender uses the captured frame numbers and times stored in the job to place those samples on its timeline. Keep the job folder at its original path when moving the Blender project.
+
+If training finishes but conversion fails, **Retry conversion** verifies the saved temporal model and rebuilds the playback frames. Keep the job directory with the saved Blender project so its timeline object can load those frames.
+
 ## Choose an operation
 
 Open the **Capture / Train** tab, then choose the **Task**: capture and train, generate a dataset only, or train saved images. The secondary **Open job…** and **View trainer…** buttons below the setup open existing work without changing it; **Back to setup** returns to it. **Back to previous job** is available below Task when a previous job was retained. The header's gear button opens configuration, and its question mark opens the user guide.
@@ -172,6 +226,8 @@ A capture region works with **Entire scene**, **Selected objects**, and **Collec
 Capture stores the foreground mask in each PNG's alpha channel. Enable **Export separate PNG masks** if another tool needs mask files. It covers the surfaces inside the region that belong to your selected capture content. In Cycles, geometry outside the region that belongs to that content can still cast shadows and appear in reflections or through glass. In EEVEE, exterior mesh surfaces with supported materials can still cast shadows. Screen-space effects can change when those surfaces leave the camera view, and EEVEE excludes exterior objects using volume shaders. An object fully outside the region is also excluded if it uses live Geometry Nodes, particles or materials assigned independently of its object slots. Use **Entire scene** when geometry outside the selected objects or collection contributes to the lighting.
 
 For an actual RGB check, choose the camera in framing and press **Render test**.
+
+A capture region works with **Entire scene**, **Selected objects**, and **Collection**. To limit what Blender captures in 3D, select the subject in the viewport and click **Create capture region** in **Capture**. Choose **Box** or **Sphere**. The plugin fits the region around the selected surfaces, or places it at the 3D cursor if none are selected. Move and scale it in the viewport. You can also choose an existing Cube or Sphere Empty. Stretch a Sphere Empty along individual axes to use an ellipsoid. Capture cuts surfaces at the region boundary in the temporary render scene. The cut is open and curved boundaries are approximated by a finely subdivided convex surface. Keep the entire subject inside the volume and use **Render test** to inspect the cut. Simple collection instances can remain wholly inside or outside the region. Realize instances that cross the region, contain nested instances, or mix inside and outside surfaces. The contents of an instanced collection need matching viewport and render visibility. If the entire instance is excluded, its lights are excluded with it. Make linked data local if capture needs to change its visibility, modifier settings, or geometry. Materials that use Generated coordinates on deformed meshes can shift when clipped. Apply render-time displacement or adaptive subdivision to a mesh when an exact boundary is needed. Convert visible objects that use a Geometry Nodes viewport switch or particle system to a mesh before capture. Realize Geometry Nodes instances on render-visible objects. If generated curves, points, volumes, or Grease Pencil cross the region boundary, convert the evaluated output to a mesh before capture. Objects cut or removed by the region need fixed render visibility. Clear **Capture region** to capture the complete selected content.
 
 The command saves the source project without temporary framing scenes, then restores framing while rendering that camera with the dataset settings. The last PNG and its logs remain available in the job folder. A successful replacement can remove the previous test job. Save a separate copy if you want to keep that image. Blender opens an Image Editor when the test starts. Its header shows the sample count when available and offers **Cancel**, which restores the previous PNG if one is available. The final PNG appears in the same window when ready. **Last image** reopens it from framing. **Cancel test render** replaces the render action while the test runs. Undo or Redo in Blender also cancels an in-progress test render.
 

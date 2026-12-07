@@ -18,7 +18,7 @@ PROTOCOL_WHEEL = tomllib.loads((Path(__file__).resolve().parents[1] /
                                "lichtfeld_training/blender_manifest.toml").read_text(encoding="utf-8"))["wheels"][0].removeprefix("./")
 
 RUNTIME_FILES = frozenset("""
-__init__.py backend_hook.py blender_manifest.toml bridge_core.py
+__init__.py animation_capture.py animation_preview.py backend_hook.py blender_manifest.toml bridge_core.py
 capture_observations.py capture_passes.py capture_preview.py capture_region.py capture_seed.py
 capture_settings.py geometry_maps.py job_control.py job_panel.py jobs.py
 mrnf_defaults.json preflight.py preview_scene.py render_devices.py render_worker.py

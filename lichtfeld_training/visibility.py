@@ -39,13 +39,14 @@ def is_hidden(obj, layer, *, members=None):
 _baselines = {}
 
 
-def source_steps(scene, job, show_splat, *, restore_only=False):
+def source_steps(scene, job, show_splat, *, restore_only=False, isolate_object=None, baseline=None):
     """Hide renderable bases including collection instancers, in bounded slices."""
     layer = scene.view_layers.get(job.get("view_layer", "")) or scene.view_layers[0]
     key = (scene.as_pointer(), job.get("id", ""))
-    if restore_only and not _baselines.get(key):
+    if baseline is None:
+        baseline = _baselines.get(key, {}) if restore_only else _baselines.setdefault(key, {})
+    if restore_only and not baseline:
         return  # A capture without a displayed model never changed visibility.
-    baseline = _baselines.setdefault(key, {})
     names = set(baseline) if restore_only else set(job.get("visibility_sources", job.get("sources", [])))
     entire_scene = job.get("scope") == "SCENE" and not restore_only
     # ViewLayer RNA name lookups may scan its bases. Build one bounded index
@@ -58,7 +59,13 @@ def source_steps(scene, job, show_splat, *, restore_only=False):
     captured = job.get("source_visibility", {})
     for obj in object_steps(scene.objects):
         renderable = obj.type in {"MESH", "CURVE", "SURFACE", "FONT", "META", "VOLUME", "POINTCLOUD"} or (obj.type == "EMPTY" and obj.instance_type == "COLLECTION")
-        if not obj.get("lichtfeld_result") and (obj.name in names or entire_scene and renderable):
+        if restore_only:
+            include = obj.name in names
+        elif isolate_object is not None:
+            include = obj != isolate_object and (renderable or obj.type in {"CURVES", "GREASEPENCIL"})
+        else:
+            include = not obj.get("lichtfeld_result") and (obj.name in names or entire_scene and renderable)
+        if include:
             if members.get(obj.name) == obj:
                 if obj.name not in baseline:
                     baseline[obj.name] = captured[obj.name] if obj.name in captured else is_hidden(obj, layer, members=members)

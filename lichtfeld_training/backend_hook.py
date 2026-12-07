@@ -14,6 +14,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Use the running Studio's session implementation for the temporal pose and transport.
+# Other Python entry points keep the extension's bundled protocol fallback.
+if os.environ.get("LFS_BLENDER_TEMPORAL") == "1":
+    import lichtfeld_sessions
 from bridge_core import (atomic_json, read_json, read_job_json, read_dataset_json, training_config, metric_at,
                          better, write_splat, artifact_path, require_backend_api)
 import lichtfeld as lf
@@ -21,6 +25,8 @@ from job_control import validate_command, claim_training_start, stop_requested
 
 
 def numerical_runtime(job):
+    if job.get("batch_preview"):
+        return ensure_numpy(lf)
     root = Path(job['root'])
     if not claim_training_start(root):
         raise InterruptedError('Stopped before training started')
@@ -47,12 +53,16 @@ def numerical_runtime(job):
 class TrainingBridge:
     def __init__(self, job):
         self.job = job
+        self.preview_only = bool(job.get("batch_preview") or job.get("temporal_training"))
+        self.temporal = None
         self.root = Path(job["root"])
         self.session = SessionPublisher({"label": job.get("name", "Blender training"),
                                          "job_root": str(self.root), "job_id": job["id"],
                                          "project": job.get("source_file", ""),
                                          "source": "blender", "backend": sys.executable})
         dataset = Path(job.get("dataset_root") or self.root / "dataset")
+        if job.get("temporal_training"):
+            dataset = Path(job["animation"]["frames"][0]["capture"]) / "dataset"
         geometry = read_dataset_json(dataset / "view_geometry.json", None)
         if geometry is None:
             transforms = read_dataset_json(dataset / "transforms.json", None) or read_dataset_json(dataset / "capture_transforms.json", None)
@@ -81,7 +91,7 @@ class TrainingBridge:
         self.error = ""
         self.paused = False
         self.stopped = False
-        self.previews_enabled = True
+        self.previews_enabled = not job.get("temporal_training") or job.get("animation_live_preview", True)
         self.preview_history = []
         self.iteration = job.get('resume_iteration', 0) if job.get('resume') else 0
         self.supervision_checked = False
@@ -91,7 +101,7 @@ class TrainingBridge:
         self.api_checked = False
         self.terminal_state = None
         self.capture_ms = 0.0
-        self.eval_steps = set(training_config(job)["optimization"]["eval_steps"])
+        self.eval_steps = set() if self.preview_only else set(training_config(job)["optimization"]["eval_steps"])
         self.hooks = lf.ScopedHandler()
         self.hooks.on_training_start(self.on_start)
         self.hooks.on_post_step(self.on_step)
@@ -103,12 +113,13 @@ class TrainingBridge:
         # result. An observer must not retire before finalization can retain it.
         self.session.update(state="stopping" if state == "failed" else state,
                             iteration=self.iteration, iterations=self.job["iterations"],
+                            **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
                             count=self.count, error=self.error, preview_error=self.preview_error,
                             preview_fallback=self.preview_fallback, preview_note=self.preview_note)
         atomic_json(self.root / "runtime.json", {
             "job_id": self.job["id"], "control_protocol": 1, "state": state, "iteration": self.iteration,
             "iterations": self.job["iterations"], "loss": self.loss, "count": self.count,
-            "supervision": self.supervision,
+            "supervision": self.supervision, **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
             "best": self.best, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
             "preview_fallback": self.preview_fallback, "preview_note": self.preview_note,
             "command_id": self.command_id, "command_error": self.command_error, "previews_enabled": self.previews_enabled,
@@ -164,9 +175,9 @@ class TrainingBridge:
             except OSError:
                 pass  # A consumer may still hold the previous best on Windows.
 
-    def write_candidate(self, arrays, iteration, kind, score=None):
+    def write_candidate(self, arrays, iteration, kind, score=None, temporal=None):
         if kind == "preview":
-            shared = self.session.publish(arrays, iteration, kind)
+            shared = self.session.publish(arrays, iteration, kind, **({"temporal": temporal} if temporal else {}))
             return {**shared, "shared": shared}
         record = write_splat(self.root, arrays, iteration, kind, score)
         preview = arrays
@@ -235,7 +246,8 @@ class TrainingBridge:
             self.preview_history = retained + self.preview_history[acknowledged:]
 
     def capture(self, limit=None, degree=None, for_preview=False):
-        return capture(lf, limit=limit, degree=degree, max_bytes=MAX_BYTES if for_preview else None)
+        return capture(lf, limit=limit, degree=degree, max_bytes=MAX_BYTES if for_preview else None,
+                       **({"temporal": True} if getattr(self, "temporal", None) else {}))
 
     def commands(self):
         while True:
@@ -281,17 +293,20 @@ class TrainingBridge:
             self.check_hook_api(hook)
             self.count = hook['num_gaussians']
             # Consume queued controls before the first potentially long step.
-            self.commands()
+            if not self.preview_only:
+                self.commands()
             self.publish('stopping' if self.stopped else 'training')
         except Exception as error:
             self.error = str(error)
             self.publish('failed')
-            lf.session().request_stop()
+            if not self.preview_only or self.job.get("temporal_training"):
+                lf.session().request_stop()
 
     def on_step(self, hook):
         try:
             self.check_hook_api(hook)
             self.iteration = hook["iteration"]
+            self.temporal = hook.get("temporal")
             if not self.geometry_checked and time.monotonic() >= self.geometry_retry_at:
                 try:
                     current_geometry = session_geometry.from_native_scene(lf.get_scene(), self.view_geometry)
@@ -302,7 +317,7 @@ class TrainingBridge:
                 except Exception as error:
                     self.geometry_retry_at = time.monotonic() + 5
                     self.session.update(geometry_error=str(error))
-            if not self.supervision_checked:
+            if not self.preview_only and not self.supervision_checked:
                 self.supervision_checked = True
                 if self.job.get('use_depth_loss') and self.job.get('depth_loss_weight',2)>0:
                     dataset = Path(self.job.get('dataset_root',str(self.root/'dataset')))
@@ -326,11 +341,12 @@ class TrainingBridge:
                 self.publish("stopping" if self.stopped else "training")
             if time.monotonic() >= self.next_control_check:
                 self.cleanup_previews()
-                self.commands()
+                if not self.preview_only:
+                    self.commands()
                 self.next_control_check = time.monotonic() + 0.1
             # The stock trainer drains post-step callbacks before its next mutation.
             # Exact iteration matching is essential; never use the last unrelated row.
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.iteration in self.eval_steps else None
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.iteration in self.eval_steps else None
             if score:
                 self.finish_writer(wait=True)
                 if better({**score, "count": self.count},
@@ -351,7 +367,7 @@ class TrainingBridge:
                     self.interval = max(self.base_interval, capture_seconds / 0.05)
                     self.pending_kind = "preview"
                     self.pending = self.writer.submit(self.write_candidate, arrays,
-                                                      self.iteration, "preview")
+                                                      self.iteration, "preview", temporal=self.temporal)
                 except Exception as error:
                     self.preview_error = str(error)
                     self.interval = max(2, self.base_interval)
@@ -359,9 +375,13 @@ class TrainingBridge:
             if time.monotonic() - self.last_status >= 0.5:
                 self.publish("stopping" if self.stopped else "training")
         except Exception as error:
-            self.error = str(error)
-            self.publish("failed")
-            lf.session().request_stop()
+            if self.preview_only and not self.job.get("temporal_training"):
+                self.preview_error = str(error)
+                self.publish("training")
+            else:
+                self.error = str(error)
+                self.publish("failed")
+                lf.session().request_stop()
 
     def on_end(self, hook):
         try:
@@ -374,6 +394,9 @@ class TrainingBridge:
                 self.error = "Trainer failed; the last valid result is retained"
             self.finish_writer(wait=True)
             self.iteration = hook["iteration"]
+            if self.preview_only:
+                self.publish("failed" if self.error else "finalizing")
+                return
             score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.eval_steps else None
             model = lf.get_scene().training_model()
             if score and better({**score, "count": model.num_points},

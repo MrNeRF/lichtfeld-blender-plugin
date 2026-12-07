@@ -11,6 +11,8 @@
 
 Train a Gaussian splat from your Blender scene, or bring your LichtFeld Portal splats into Blender. Create a camera rig, capture a calibrated dataset with Cycles or EEVEE, and follow training live in the viewport. Capture, training and Portal asset preparation use separate processes, so the LichtFeld Studio window can remain closed.
 
+For an animated scene, train each captured frame independently or use a compatible Studio build to train one temporal 4DGS model. Both results play on the Blender timeline. [Animation training guide](docs/user-guide.md#train-one-animated-splat)
+
 [![Discord](https://img.shields.io/badge/Discord-Join%20Us-7289DA?logo=discord&logoColor=white)](https://discord.gg/TbxJST2BbC)
 [![Website](https://img.shields.io/badge/Website-LichtFeld%20Studio-blue)](https://lichtfeld.io)
 [![X](https://img.shields.io/badge/X-Follow-111111?logo=x&logoColor=white)](https://twitter.com/janusch_patas)

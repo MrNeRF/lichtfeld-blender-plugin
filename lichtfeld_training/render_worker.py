@@ -313,7 +313,11 @@ def render_dataset(job_path, reuse_images=False):
         scene.cycles.use_denoising = True
     elif not requested_render:
         scene.eevee.taa_render_samples = job["samples"]
-    if region := job.get("capture_region"):
+    region = job.get("capture_region")
+    journal = read_dataset_json(root / 'capture-frames.json', {}) if reuse_images else {}
+    if reuse_images and journal.get("capture_region") != region:
+        raise ValueError("The capture region changed. Capture the frame again.")
+    if region:
         from capture_region import clip_capture_scene, local_transform
         shape = region["shape"]
         sources = clip_capture_scene(bpy.context, shape, local_transform(shape, region["world_to_unit"]), sources)
@@ -338,12 +342,9 @@ def render_dataset(job_path, reuse_images=False):
     scene.render.use_sequencer = False
     source_display = capture_color_profile(scene)
     width, height = capture_format['width'], capture_format['height']
-    journal = read_dataset_json(root / 'capture-frames.json', {}) if reuse_images else {}
     saved_frames = journal.get('frames', [])
     if reuse_images and (journal.get('job_id') != job['id'] or len(saved_frames) != len(cameras)):
         raise ValueError('Saved camera calibration is incomplete or belongs to another capture. Existing images are preserved.')
-    if reuse_images and journal.get("capture_region") != region:
-        raise ValueError("The capture region changed. Capture the frame again.")
     if reuse_images and "capture_alpha" in job and journal.get("mask_outputs") != [masked, write_sidecars]:
         raise ValueError("Saved alpha or mask outputs differ from the frozen capture. Capture the frame again.")
     frames = []
