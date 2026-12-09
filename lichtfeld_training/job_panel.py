@@ -98,7 +98,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             for line in lines:
                 job.label(text=line)
         if phase in workflow.TRAINING_PHASES and not external:
-            row = job.row(align=True)
+            row = job.split(factor=.38, align=True)
             row.enabled = flags["pause"]
             row.operator(command, text="Resume" if settings.paused else "Pause", icon="PAUSE").action = "resume" if settings.paused else "pause"
             row.operator(command, text="Stop and save", icon="CANCEL").action = "stop"
@@ -132,7 +132,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 quality += f" · SH {int(result.get('lichtfeld_sh_degree', 0))}"
             elif status.get("preview_fallback"):
                 quality = "Preview size limited automatically"
-            preview.label(text=quality)
+            wrapped(preview, quality)
             if phase in workflow.TRAINING_PHASES and not external:
                 if evaluation:
                     row = preview.row(align=True)

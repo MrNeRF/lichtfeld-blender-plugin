@@ -20,17 +20,17 @@ view = bpy.context.preferences.view
 view.use_translate_interface = True
 for index, locale in enumerate(ui_text.LOCALES):
     view.language = locale
-    assert ui_text.translate("Capture / Train") == catalog["Capture / Train"][index], locale
+    assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
     assert bpy.app.translations.pgettext_iface(
         "Check framing", bpy.app.translations.contexts.operator_default
     ) == catalog["Check framing"][index], locale
     assert ui_text.translate("Reached step {step}", step="6000") == catalog["Reached step {step}"][index].format(step="6000")
-    for label in ("Box", "Layout", "Segment", "Select"):
+    for label in ("Box", "Layout", "Segment", "Select", "Portal"):
         assert bpy.app.translations.pgettext_iface(label, ui_text.CONTEXT) == catalog[label][index], (locale, label)
     assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)
     assert ui_text.translate("LichtFeld untranslated test string") == "LichtFeld untranslated test string"
 
 view.language = 'en_US'
-assert ui_text.translate("Capture / Train") == "Capture / Train"
+assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
 print("UI_TRANSLATIONS_ALL_LOCALES_PASS")
