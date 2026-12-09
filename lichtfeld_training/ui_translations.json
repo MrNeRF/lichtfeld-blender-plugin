@@ -8,7 +8,7 @@
   "Auto fit": ["Automatisch einpassen", "Ajuste automático", "Ajustement automatique", "Inquadratura automatica", "自動フィット", "자동 맞춤", "Automatisch passend maken", "Dopasuj automatycznie", "自动适配"],
   "Automatic": ["Automatisch", "Automático", "Automatique", "Automatico", "自動", "자동", "Automatisch", "Automatycznie", "自动"],
   "Balanced": ["Ausgewogen", "Equilibrado", "Équilibré", "Bilanciato", "バランス", "균형", "Gebalanceerd", "Zrównoważone", "均衡"],
-  "Blender online access is disabled": ["Blender-Onlinezugriff ist deaktiviert", "El acceso en línea de Blender está desactivado", "L’accès en ligne de Blender est désactivé", "L’accesso online di Blender è disattivato", "Blender のオンラインアクセスは無効です", "Blender 온라인 접근이 비활성화되어 있습니다", "Online toegang van Blender is uitgeschakeld", "Dostęp online Blendera jest wyłączony", "Blender 的在线访问已禁用"],
+  "Blender online access is disabled": ["Blender-Onlinezugriff ist deaktiviert", "El acceso en línea de Blender está desactivado", "L’accès en ligne de Blender est désactivé", "L’accesso online di Blender è disattivato", "Blender のオンラインアクセスは無効です", "Blender 온라인 접근이 비활성화되어 있습니다", "Onlinetoegang van Blender is uitgeschakeld", "Dostęp online Blendera jest wyłączony", "Blender 的在线访问已禁用"],
   "Box": ["Quader", "Caja", "Boîte", "Parallelepipedo", "直方体", "직육면체", "Balk", "Prostopadłościan", "长方体"],
   "Browse gallery…": ["Galerie durchsuchen…", "Explorar galería…", "Parcourir la galerie…", "Sfoglia galleria…", "ギャラリーを開く…", "갤러리 둘러보기…", "Galerij bekijken…", "Przeglądaj galerię…", "浏览图库…"],
   "Camera": ["Kamera", "Cámara", "Caméra", "Camera", "カメラ", "카메라", "Camera", "Kamera", "相机"],
@@ -22,7 +22,7 @@
   "Capture and train": ["Aufnehmen und trainieren", "Capturar y entrenar", "Capturer et entraîner", "Cattura e addestra", "キャプチャして学習", "캡처 후 학습", "Opnemen en trainen", "Przechwyć i trenuj", "采集并训练"],
   "Capture and train (frames: {count})": ["Aufnehmen und trainieren (Frames: {count})", "Capturar y entrenar (fotogramas: {count})", "Capturer et entraîner (images : {count})", "Cattura e addestra (fotogrammi: {count})", "キャプチャして学習（{count} フレーム）", "캡처 후 학습(프레임 {count}개)", "Opnemen en trainen (frames: {count})", "Przechwyć i trenuj (klatki: {count})", "采集并训练（{count} 帧）"],
   "Capture cameras": ["Aufnahmekameras", "Cámaras de captura", "Caméras de capture", "Camere di cattura", "キャプチャカメラ", "캡처 카메라", "Opnamecamera’s", "Kamery przechwytywania", "采集相机"],
-  "Capture cameras: {count}": ["Aufnahmekameras: {count}", "Cámaras de captura: {count}", "Caméras de capture : {count}", "Camere di cattura: {count}", "キャプチャカメラ: {count} 台", "캡처 카메라 {count}대", "Opnamecamera’s: {count}", "Kamery przechwytujące: {count}", "采集相机：{count} 台"],
+  "Capture cameras: {count}": ["Aufnahmekameras: {count}", "Cámaras de captura: {count}", "Caméras de capture : {count}", "Camere di cattura: {count}", "キャプチャカメラ: {count} 台", "캡처 카메라 {count}대", "Opnamecamera’s: {count}", "Kamery przechwytywania: {count}", "采集相机：{count} 台"],
   "Capture checks": ["Aufnahmeprüfungen", "Comprobaciones de captura", "Vérifications de capture", "Controlli di cattura", "キャプチャの確認", "캡처 점검", "Opnamecontroles", "Kontrola przechwytywania", "采集检查"],
   "Capture frame: {frame}": ["Aufnahmeframe: {frame}", "Fotograma de captura: {frame}", "Image de capture : {frame}", "Fotogramma di cattura: {frame}", "キャプチャフレーム: {frame}", "캡처 프레임: {frame}", "Opnameframe: {frame}", "Klatka przechwytywania: {frame}", "采集帧：{frame}"],
   "Check framing": ["Bildausschnitt prüfen", "Comprobar encuadre", "Vérifier le cadrage", "Controlla inquadratura", "フレーミングを確認", "프레이밍 확인", "Kadrering controleren", "Sprawdź kadrowanie", "检查取景"],
@@ -46,7 +46,7 @@
   "Entire scene": ["Ganze Szene", "Escena completa", "Scène entière", "Intera scena", "シーン全体", "전체 장면", "Hele scène", "Cała scena", "整个场景"],
   "Error": ["Fehler", "Error", "Erreur", "Errore", "エラー", "오류", "Fout", "Błąd", "错误"],
   "Exclude from capture": ["Von Aufnahme ausschließen", "Excluir de la captura", "Exclure de la capture", "Escludi dalla cattura", "キャプチャから除外", "캡처에서 제외", "Uitsluiten van opname", "Wyklucz z przechwytywania", "从采集中排除"],
-  "Failed": ["Fehlgeschlagen", "Fallido", "Échec", "Fallito", "失敗", "실패", "Mislukt", "Niepowodzenie", "失败"],
+  "Failed": ["Fehlgeschlagen", "Fallido", "Échec", "Non riuscito", "失敗", "실패", "Mislukt", "Niepowodzenie", "失败"],
   "Far": ["Fern", "Lejos", "Éloigné", "Lontano", "遠距離", "원거리", "Ver", "Daleko", "远端"],
   "Finish live editing": ["Live-Bearbeitung beenden", "Terminar edición en directo", "Terminer la modification en direct", "Termina modifica in tempo reale", "リアルタイム編集を終了", "실시간 편집 완료", "Live bewerken afronden", "Zakończ edycję na żywo", "结束实时编辑"],
   "Frame range": ["Frame-Bereich", "Intervalo de fotogramas", "Plage d’images", "Intervallo fotogrammi", "フレーム範囲", "프레임 범위", "Framebereik", "Zakres klatek", "帧范围"],
@@ -82,7 +82,7 @@
   "Output": ["Ausgabe", "Salida", "Sortie", "Output", "出力", "출력", "Uitvoer", "Wyjście", "输出"],
   "Panorama stations": ["Panoramastationen", "Estaciones panorámicas", "Stations panoramiques", "Stazioni panoramiche", "パノラマ撮影点", "파노라마 지점", "Panoramastations", "Stanowiska panoramiczne", "全景站点"],
   "Pause": ["Pausieren", "Pausa", "Pause", "Pausa", "一時停止", "일시정지", "Pauzeren", "Pauza", "暂停"],
-  "Penalize opacity outside the captured foreground": ["Deckkraft außerhalb des aufgenommenen Vordergrunds bestrafen", "Penaliza la opacidad fuera del primer plano capturado", "Pénalise l’opacité hors du premier plan capturé", "Penalizza l’opacità fuori dal primo piano catturato", "キャプチャした前景の外側の不透明度にペナルティを適用します", "캡처한 전경 바깥의 불투명도에 페널티를 적용합니다", "Bestraf dekking buiten de opgenomen voorgrond", "Nakłada karę za nieprzezroczystość poza przechwyconym pierwszym planem", "对采集前景之外的不透明度施加惩罚"],
+  "Penalize opacity outside the captured foreground": ["Deckkraft außerhalb des aufgenommenen Vordergrunds bestrafen", "Penaliza la opacidad fuera del primer plano capturado", "Pénalise l’opacité hors du premier plan capturé", "Penalizza l’opacità fuori dal primo piano catturato", "キャプチャした前景の外側の不透明度にペナルティを適用します", "캡처한 전경 바깥의 불투명도에 페널티를 적용합니다", "Bestraf ondoorzichtigheid buiten de opgenomen voorgrond", "Nakłada karę za nieprzezroczystość poza przechwyconym pierwszym planem", "对采集前景之外的不透明度施加惩罚"],
   "Pending": ["Ausstehend", "Pendiente", "En attente", "In attesa", "待機中", "대기 중", "In wachtrij", "Oczekuje", "等待中"],
   "Portrait": ["Hochformat", "Vertical", "Portrait", "Verticale", "縦長", "세로", "Staand", "Pionowo", "纵向"],
   "Position jitter": ["Positionsvariation", "Variación de posición", "Variation de position", "Variazione di posizione", "位置のばらつき", "위치 변동", "Positievariatie", "Zmienność położenia", "位置扰动"],
@@ -131,5 +131,5 @@
   "View {done} / {total}": ["Ansicht {done} / {total}", "Vista {done} / {total}", "Vue {done} / {total}", "Vista {done} / {total}", "ビュー {done} / {total}", "뷰 {done} / {total}", "Weergave {done} / {total}", "Widok {done} / {total}", "视图 {done} / {total}"],
   "Views rendered {done} / {total}": ["Ansichten gerendert: {done} / {total}", "Vistas renderizadas: {done} / {total}", "Vues rendues : {done} / {total}", "Viste renderizzate: {done} / {total}", "レンダー済みビュー {done} / {total}", "렌더링한 뷰 {done} / {total}", "Gerenderde weergaven: {done} / {total}", "Wyrenderowane widoki: {done} / {total}", "已渲染视图 {done} / {total}"],
   "Width": ["Breite", "Ancho", "Largeur", "Larghezza", "幅", "너비", "Breedte", "Szerokość", "宽度"],
-  "{cameras} cameras / {images} images": ["Kameras: {cameras} / Bilder: {images}", "Cámaras: {cameras} / imágenes: {images}", "Caméras : {cameras} / images : {images}", "Camere: {cameras} / immagini: {images}", "カメラ {cameras} 台 / 画像 {images} 枚", "카메라 {cameras}대 / 이미지 {images}장", "Camera’s: {cameras} / beelden: {images}", "Kamery: {cameras} / obrazy: {images}", "{cameras} 台相机 / {images} 张图像"]
+  "{cameras} cameras / {images} images": ["Kameras: {cameras} / Bilder: {images}", "Cámaras: {cameras} / imágenes: {images}", "Caméras : {cameras} / vues à rendre : {images}", "Camere: {cameras} / immagini: {images}", "カメラ {cameras} 台 / 画像 {images} 枚", "카메라 {cameras}대 / 이미지 {images}장", "Camera’s: {cameras} / beelden: {images}", "Kamery: {cameras} / obrazy: {images}", "{cameras} 台相机 / {images} 张图像"]
 }
