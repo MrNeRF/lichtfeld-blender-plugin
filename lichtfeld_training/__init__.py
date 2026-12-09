@@ -23,7 +23,7 @@ from mathutils import Matrix, Quaternion, Vector
 from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artifact, process_alive, capture_has_alpha)
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
-from .ui_text import draw_disclosure, draw_paragraph
+from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -2641,7 +2641,7 @@ def draw_capture_sources(box, context, settings):
         if not workflow.capture_only(settings):
             box.prop(settings, "animation_training")
     else:
-        box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
+        box.label(text=translate("Capture frame: {frame}", frame=context.scene.frame_current), icon='BLANK1')
 
 
 def draw_rig_actions(layout, settings, pending, *, edit=False):
@@ -2968,7 +2968,8 @@ def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped, 
         start, end, step = capture_range(scene, settings)
         frames = len(range(start, end + 1, step))
         cameras = ready.get("camera_count", 0)
-        wrapped(setup, f"{cameras:,} cameras / {frames*cameras:,} images")
+        wrapped(setup, translate("{cameras} cameras / {images} images",
+                                 cameras=f"{cameras:,}", images=f"{frames*cameras:,}"))
         frame_label = f"{frames:,} {'frame' if frames == 1 else 'frames'}" if frames else "frame range"
         action_text = f"Generate dataset for {frame_label}…" if capture_only else f"Capture and train {frame_label}"
     row = setup.row()
@@ -3314,6 +3315,7 @@ def restore_appended_scene_settings(context):
 
 
 def register():
+    register_translations(__name__)
     from . import animation_preview
     bpy.utils.register_class(animation_preview.SequenceFrame)
     bpy.utils.register_class(animation_preview.SequenceSource)
@@ -3345,6 +3347,7 @@ def register():
 
 
 def unregister():
+    unregister_translations(__name__)
     from . import animation_preview
     bpy.app.handlers.frame_change_pre.remove(animation_preview.update_scene_sequences)
     bpy.types.VIEW3D_MT_view.remove(animation_preview.draw_view_options)

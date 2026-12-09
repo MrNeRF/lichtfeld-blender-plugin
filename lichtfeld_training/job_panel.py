@@ -3,7 +3,7 @@
 """Stable job controls: snapshot staging is deliberately absent from UI policy."""
 from pathlib import Path
 from . import workflow, scene_render
-from .ui_text import draw_disclosure
+from .ui_text import draw_disclosure, translate
 
 
 def draw(layout, context, settings, status, reader_error, wrapped, color_view=False, status_error=False, reader_stopped=False):
@@ -38,7 +38,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     if reader_stopped:
         job.operator("lichtfeld.reconnect_job", text="Reconnect viewer", icon="FILE_REFRESH")
     if not capture_only and phase in workflow.TERMINAL and 'iteration' in status:
-        job.label(text=f"Reached step {int(status['iteration']):,}")
+        job.label(text=translate("Reached step {step}", step=f"{int(status['iteration']):,}"))
     if settings.running:
         step = int(status.get("iteration", 0))
         total = int(status.get("iterations", status.get("job", {}).get("iterations", 0)))
@@ -46,12 +46,12 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if capture:
             done = count.get("done", 0)
             view_total = count.get("total", len(job_settings.get("cameras", [])))
-            label = "Views rendered" if animation else "View"
-            text = f"{label} {done} / {view_total}"
+            template = "Views rendered {done} / {total}" if animation else "View {done} / {total}"
+            text = translate(template, done=done, total=view_total)
         elif phase in workflow.STARTUP_PHASES or not total:
-            text = 'Preparing…'
+            text = translate('Preparing…')
         else:
-            text = f"Step {step:,} / {total:,}"
+            text = translate("Step {step} / {total}", step=f"{step:,}", total=f"{total:,}")
         if not animation or (phase in {"rendering", "finalizing capture"} and "capture_ordinal" in status):
             fraction = settings.progress
             if animation and "capture_ordinal" in status:
@@ -80,7 +80,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             playback = animation_preview.current(context.scene)
             if playback and playback.object and not playback.error:
                 if sample and playback.displayed and 1 <= playback.displayed <= len(frames) and not playback.show_source:
-                    job.label(text=f"Showing frame {frames[playback.displayed - 1]['frame']}")
+                    job.label(text=translate("Showing frame {frame}", frame=frames[playback.displayed - 1]["frame"]))
                 job.operator("lichtfeld.preview_animation",
                              text="Show splat" if playback.show_source else "Show source").compare_source = True
             elif status.get("animation_preview") or (sample and job_settings.get("animation_live_preview", True)):
@@ -221,7 +221,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if recorded.get('cameras') or (size.get('width') and size.get('height')) or (not capture_only and recorded.get('iterations')):
             details.label(text='Settings used for this job', icon='PRESET')
             if recorded.get('cameras'):
-                details.label(text=f"{len(recorded['cameras']):,} capture cameras")
+                details.label(text=translate("{count} capture cameras", count=f"{len(recorded['cameras']):,}"))
             if size.get('width') and size.get('height'):
                 details.label(text=f"{size['width']} × {size['height']} px")
             if not capture_only and recorded.get('iterations'):

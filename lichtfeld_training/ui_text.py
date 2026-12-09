@@ -2,6 +2,40 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pixel-measured paragraphs; wrapping adapts to sidebar width and UI scale."""
 
+import json
+from pathlib import Path
+
+# English is the source language. The column order matches ui_translations.json.
+LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS')
+
+
+def register_translations(module_name):
+    from bpy.app import translations
+
+    catalog = json.loads(Path(__file__).with_name('ui_translations.json').read_text(encoding='utf-8'))
+    translations.register(module_name, {
+        locale: {
+            (context, text): row[index]
+            for text, row in catalog.items()
+            for context in (translations.contexts.default, translations.contexts.operator_default)
+        }
+        for index, locale in enumerate(LOCALES)
+    })
+
+
+def unregister_translations(module_name):
+    from bpy.app import translations
+
+    translations.unregister(module_name)
+
+
+def translate(text, **values):
+    from bpy.app.translations import pgettext_iface
+
+    message = pgettext_iface(text)
+    return message.format(**values) if values else message
+
+
 def draw_disclosure(layout, name, title, *, nested=True):
     """Expand within the existing surface without an overlapping panel background."""
     import bpy
@@ -48,5 +82,5 @@ def draw_paragraph(container, text, region_width, ui_scale=1.0):
     measure = lambda value: blf.dimensions(0, value)[0]
     column = container.column(align=True)
     column.scale_y = .85
-    for line in wrap_pixels(text, max(80, region_width - 56 * ui_scale), measure):
-        column.label(text=line)
+    for line in wrap_pixels(translate(str(text)), max(80, region_width - 56 * ui_scale), measure):
+        column.label(text=line, translate=False)
