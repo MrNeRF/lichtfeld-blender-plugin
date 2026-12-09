@@ -46,12 +46,11 @@ class PackageContracts(unittest.TestCase):
                              object_pairs_hook=unique_keys)
         # Cognates and established UI terms approved in the listed language only.
         shared_terms = {
-            'de_DE': {'Portal', 'Details', 'Frames', 'Start', 'Training'},
-            'es': {'Error', 'Portal'},
-            'fr_FR': {'Portal', 'Capture', 'Distance', 'Image', 'Pause', 'Portrait', 'Source'},
-            'it_IT': {'Portal', 'Camera', 'Output'},
-            'pl_PL': {'Portal'},
-            'nl_NL': {'Portal', 'Camera', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
+            'de_DE': {'Details', 'Frames', 'Start', 'Training'},
+            'es': {'Error'},
+            'fr_FR': {'Capture', 'Distance', 'Image', 'Pause', 'Portrait', 'Source'},
+            'it_IT': {'Camera', 'Output'},
+            'nl_NL': {'Camera', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
         }
         formatter = Formatter()
 
@@ -70,10 +69,12 @@ class PackageContracts(unittest.TestCase):
                     self.assertTrue(translated.strip())
                     self.assertNotIn(chr(0xfffd), translated)
                     self.assertEqual(fields(translated), fields(source))
+                    if "Portal" in source:
+                        self.assertIn("Portal", translated)
                     if normalized(translated) == normalized(source):
                         identical[locale].add(source)
         for locale, actual in identical.items():
-            self.assertEqual(actual, shared_terms.get(locale, set()), locale)
+            self.assertEqual(actual, shared_terms.get(locale, set()) | {"Portal"}, locale)
 
     def test_archive_has_all_runtime_license_and_linked_docs_without_private_files(self):
         with tempfile.TemporaryDirectory() as area:

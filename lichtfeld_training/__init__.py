@@ -319,7 +319,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
     animation_start: IntProperty(name="Start", default=1, min=FRAME_MIN, max=FRAME_MAX)
     animation_end: IntProperty(name="End", default=250, min=FRAME_MIN, max=FRAME_MAX)
-    animation_training: EnumProperty(name="Animation training", items=(
+    animation_training: EnumProperty(name="Training mode", items=(
         ("INDEPENDENT", "Independent frames", "Train a separate splat for each captured frame"),
         ("TEMPORAL", "Temporal 4DGS", "Train one animated splat from all synchronized views")),
         default="INDEPENDENT")

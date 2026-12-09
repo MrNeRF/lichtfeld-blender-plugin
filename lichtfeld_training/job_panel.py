@@ -121,7 +121,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if preview is not None:
             preview.label(text=(f"Shown: step {int(result.get('lichtfeld_iteration', 0)):,} · {int(result.get('lichtfeld_count', 0)):,} points"
                                 if result else "No preview was produced" if phase in workflow.TERMINAL else "Waiting for the first preview…"))
-            quality = "No saved model is available" if phase in workflow.TERMINAL else "Updates arrive automatically"
+            quality = "No saved model is available" if phase in workflow.TERMINAL else "Preview updates automatically"
             if result:
                 kind = result.get('lichtfeld_kind', 'preview')
                 if status.get("preview_fallback") and kind == "preview":
