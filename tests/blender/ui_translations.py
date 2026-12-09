@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 LichtFeld Studio Authors
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise the actual Blender locale selection and registered extension catalog."""
+import importlib
+import json
+from pathlib import Path
+import sys
+
+import bpy
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root))
+view = bpy.context.preferences.view
+view.use_translate_interface = True
+view.language = 'zh_HANS'
+native_portal_label = bpy.app.translations.pgettext_iface("Portal")
+
+module = "lichtfeld_training"
+assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
+ui_text = importlib.import_module(f"{module}.ui_text")
+catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
+mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
+assert mask_mode.translation_context == ui_text.CONTEXT
+for index, locale in enumerate(ui_text.LOCALES):
+    view.language = locale
+    assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
+    assert bpy.app.translations.pgettext_iface(
+        "Check framing", bpy.app.translations.contexts.operator_default
+    ) == catalog["Check framing"][index], locale
+    assert ui_text.translate("Reached step {step}", step="6000") == catalog["Reached step {step}"][index].format(step="6000")
+    for label in ("Box", "Capture", "Layout", "Segment", "Select", "Portal"):
+        assert bpy.app.translations.pgettext_iface(label, ui_text.CONTEXT) == catalog[label][index], (locale, label)
+    assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)
+    assert ui_text.translate("LichtFeld untranslated test string") == "LichtFeld untranslated test string"
+
+view.language = 'zh_HANS'
+assert bpy.app.translations.pgettext_iface('Portal') == native_portal_label
+assert ui_text.translate('Portal', context=ui_text.CONTEXT) == 'Portal'
+
+view.language = 'en_US'
+assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
+assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
+print("UI_TRANSLATIONS_ALL_LOCALES_PASS")

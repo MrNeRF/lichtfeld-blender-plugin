@@ -25,7 +25,7 @@ mrnf_defaults.json preflight.py preview_scene.py render_devices.py render_worker
 rig_analysis.py rig_edit.py rig_geometry.py rig_mesh.py rig_mesh_ui.py rig_path.py scene_render.py
 scene_render_worker.py session_cameras.py session_geometry.py session_reader.py
 supervisor.py training_options.py training_profiles.json
-ui_help.py ui_runtime.py ui_text.py visibility.py workflow.py portal_runtime.py portal_ui.py portal_bridge.py
+ui_help.py ui_runtime.py ui_text.py ui_translations.json visibility.py workflow.py portal_runtime.py portal_ui.py portal_bridge.py
 assets/lichtfeld-icon.png assets/lichtfeld-logo-white.png assets/lichtfeld-logo-black.png
 """.split()) | {PROTOCOL_WHEEL}
 DOCUMENT_FILES = ("LICENSE", "CREDITS.md", "README.md", "CONTRIBUTING.md",

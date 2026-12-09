@@ -3,10 +3,14 @@
 """Installable archives include complete licensing and reject accidental runtime files."""
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
+import runpy
 import shutil
+from string import Formatter
 import tempfile
+import unicodedata
 import unittest
 from unittest import mock
 import zipfile
@@ -29,6 +33,48 @@ class PackageContracts(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT/name, target)
         return repository
+
+    def test_translation_catalog_preserves_placeholders_and_reviewed_shared_terms(self):
+        extension = ROOT / 'lichtfeld_training'
+        locales = runpy.run_path(str(extension / 'ui_text.py'))['LOCALES']
+        def unique_keys(pairs):
+            catalog = dict(pairs)
+            self.assertEqual(len(catalog), len(pairs), 'Duplicate translation key')
+            return catalog
+
+        catalog = json.loads((extension / 'ui_translations.json').read_text(encoding='utf-8'),
+                             object_pairs_hook=unique_keys)
+        # Cognates and established UI terms approved in the listed language only.
+        shared_terms = {
+            'de_DE': {'Details', 'Frames', 'Start', 'Training'},
+            'es': {'Error'},
+            'fr_FR': {'Capture', 'Distance', 'Image', 'Pause', 'Portrait', 'Source'},
+            'it_IT': {'Camera', 'Output'},
+            'nl_NL': {'Camera', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
+        }
+        formatter = Formatter()
+
+        def fields(text):
+            return sorted((name, spec, conversion or '') for _, name, spec, conversion in
+                          formatter.parse(text) if name is not None)
+
+        def normalized(text):
+            return ''.join(char for char in unicodedata.normalize('NFKC', text).casefold() if char.isalnum())
+
+        identical = {locale: set() for locale in locales}
+        for source, row in catalog.items():
+            self.assertEqual(len(row), len(locales), source)
+            for locale, translated in zip(locales, row):
+                with self.subTest(source=source, locale=locale):
+                    self.assertTrue(translated.strip())
+                    self.assertNotIn(chr(0xfffd), translated)
+                    self.assertEqual(fields(translated), fields(source))
+                    if "Portal" in source:
+                        self.assertIn("Portal", translated)
+                    if normalized(translated) == normalized(source):
+                        identical[locale].add(source)
+        for locale, actual in identical.items():
+            self.assertEqual(actual, shared_terms.get(locale, set()) | {"Portal"}, locale)
 
     def test_archive_has_all_runtime_license_and_linked_docs_without_private_files(self):
         with tempfile.TemporaryDirectory() as area:

@@ -23,7 +23,8 @@ from mathutils import Matrix, Quaternion, Vector
 from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artifact, process_alive, capture_has_alpha)
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
-from .ui_text import draw_disclosure, draw_paragraph
+from .ui_text import CONTEXT as UI_CONTEXT
+from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -318,7 +319,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
     animation_start: IntProperty(name="Start", default=1, min=FRAME_MIN, max=FRAME_MAX)
     animation_end: IntProperty(name="End", default=250, min=FRAME_MIN, max=FRAME_MAX)
-    animation_training: EnumProperty(name="Animation training", items=(
+    animation_training: EnumProperty(name="Training mode", items=(
         ("INDEPENDENT", "Independent frames", "Train a separate splat for each captured frame"),
         ("TEMPORAL", "Temporal 4DGS", "Train one animated splat from all synchronized views")),
         default="INDEPENDENT")
@@ -471,7 +472,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Also save the captured alpha as separate grayscale PNG masks",
         default=False,
     )
-    mask_mode: EnumProperty(name="Foreground mask",items=[
+    mask_mode: EnumProperty(name="Foreground mask", translation_context=UI_CONTEXT, items=[
         ('AUTO','Automatic','Match the captured alpha when present; otherwise train without a foreground mask'),
         ('none','None','Train without the captured foreground mask'),
         ('alpha_consistent','Match alpha','Enforce the captured foreground alpha'),
@@ -1267,7 +1268,7 @@ class LF_OT_create_capture_region(bpy.types.Operator):
     bl_description = "Create an editable volume around selected surfaces, or at the 3D cursor"
     bl_options = {'REGISTER', 'UNDO'}
 
-    shape: EnumProperty(name="Shape", items=[
+    shape: EnumProperty(name="Shape", translation_context=UI_CONTEXT, items=[
         ('CUBE', 'Box', 'Use a box volume'),
         ('SPHERE', 'Sphere', 'Scale individual axes to make an ellipsoid'),
     ])
@@ -2558,7 +2559,7 @@ def draw_capture_format(box, scene, settings, wrapped):
     presets = draw_disclosure(box, 'format_presets_open', 'Size presets')
     if presets is not None:
         presets.prop(settings, 'capture_aspect', text='Aspect')
-        presets.prop(settings, 'capture_orientation', text='Layout')
+        presets.prop(settings, 'capture_orientation', text='Layout', text_ctxt=UI_CONTEXT)
         presets.prop(settings, 'resolution', text='Longest side')
         presets.operator('lichtfeld.apply_capture_format')
     try:
@@ -2641,7 +2642,7 @@ def draw_capture_sources(box, context, settings):
         if not workflow.capture_only(settings):
             box.prop(settings, "animation_training")
     else:
-        box.label(text=f"Capture frame: {context.scene.frame_current}", icon='BLANK1')
+        box.label(text=translate("Capture frame: {frame}", frame=context.scene.frame_current), icon='BLANK1')
 
 
 def draw_rig_actions(layout, settings, pending, *, edit=False):
@@ -2968,9 +2969,11 @@ def draw_capture_actions(setup, settings, ready, errors, capture_only, wrapped, 
         start, end, step = capture_range(scene, settings)
         frames = len(range(start, end + 1, step))
         cameras = ready.get("camera_count", 0)
-        wrapped(setup, f"{cameras:,} cameras / {frames*cameras:,} images")
-        frame_label = f"{frames:,} {'frame' if frames == 1 else 'frames'}" if frames else "frame range"
-        action_text = f"Generate dataset for {frame_label}…" if capture_only else f"Capture and train {frame_label}"
+        wrapped(setup, translate("{cameras} cameras / {images} images",
+                                 cameras=cameras, images=frames*cameras))
+        if frames:
+            action_text = translate("Generate dataset (frames: {count})…" if capture_only else
+                                    "Capture and train (frames: {count})", count=frames)
     row = setup.row()
     row.enabled = not errors and not checking and not camera_issue
     row.scale_y = 1.4
@@ -3314,6 +3317,7 @@ def restore_appended_scene_settings(context):
 
 
 def register():
+    register_translations(__name__)
     from . import animation_preview
     bpy.utils.register_class(animation_preview.SequenceFrame)
     bpy.utils.register_class(animation_preview.SequenceSource)
@@ -3345,6 +3349,7 @@ def register():
 
 
 def unregister():
+    unregister_translations(__name__)
     from . import animation_preview
     bpy.app.handlers.frame_change_pre.remove(animation_preview.update_scene_sequences)
     bpy.types.VIEW3D_MT_view.remove(animation_preview.draw_view_options)

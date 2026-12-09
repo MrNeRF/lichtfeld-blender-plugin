@@ -11,6 +11,7 @@ from mathutils import Matrix
 from . import capture_preview, preview_scene, ui_runtime, rig_edit
 from .session_geometry import RDF_TO_BLENDER
 from .portal_runtime import Runtime
+from .ui_text import CONTEXT as UI_CONTEXT, translate
 from _lfs_path_io import native_path
 
 _runtime = None
@@ -619,9 +620,14 @@ class LF_PT_portal(bpy.types.Panel):
             self.layout.operator('wm.url_open', text='', icon='QUESTION').url = 'https://github.com/MrNeRF/lichtfeld-blender-plugin/blob/main/docs/user-guide.md'
 
     def draw(self, context):
-        tabs = self.layout.row()
+        tabs = self.layout.split(factor=.70, align=True)
         tabs.scale_y = 1.15
-        tabs.prop(context.window_manager, "lichtfeld_workspace", expand=True)
+        ui_scale = context.preferences.system.ui_scale
+        compact = context.region and context.region.width < 250 * ui_scale
+        tabs.prop_enum(context.window_manager, "lichtfeld_workspace", "TRAINING",
+                       text=translate("Capture" if compact else "Capture / Train", context=UI_CONTEXT))
+        tabs.prop_enum(context.window_manager, "lichtfeld_workspace", "PORTAL",
+                       text=translate("Portal", context=UI_CONTEXT))
         self.layout.separator(factor=0.5)
         if context.window_manager.lichtfeld_workspace != "PORTAL":
             from . import draw_training
@@ -659,10 +665,10 @@ def register():
     _icons = bpy.utils.previews.new()
     _icons.load("lichtfeld", native_path(Path(__file__).with_name("assets") / "lichtfeld-icon.png"), "IMAGE")
     bpy.types.WindowManager.lichtfeld_portal = PointerProperty(type=LF_PortalState, options={"SKIP_SAVE"})
-    bpy.types.WindowManager.lichtfeld_workspace = EnumProperty(name="LichtFeld workspace",
+    bpy.types.WindowManager.lichtfeld_workspace = EnumProperty(name="LichtFeld workspace", translation_context=UI_CONTEXT,
         description="Choose Portal assets or the scene capture and training workflow",
-        items=(("TRAINING", "Capture / Train", "Prepare cameras and datasets, train or view a trainer", "CAMERA_DATA", 1),
-               ("PORTAL", "Portal", "Browse and import your Portal assets", "ASSET_MANAGER", 0)),
+        items=(("TRAINING", "Capture / Train", "Prepare cameras and datasets, train or view a trainer", "NONE", 1),
+               ("PORTAL", "Portal", "Browse and import your Portal assets", "NONE", 0)),
         default="TRAINING", options={"SKIP_SAVE"})
     bpy.types.TOPBAR_MT_file_import.append(import_menu)
     if not bpy.app.background:
