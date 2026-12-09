@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 
 # English is the source language. The column order matches ui_translations.json.
+CONTEXT = 'LichtFeld'
+CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foreground', 'Segment', 'Select'}
+CONTEXT_SHARED = {'Automatic', 'None', 'Sphere'}
 LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS')
 
 
@@ -13,14 +16,17 @@ def register_translations(module_name):
     from bpy.app import translations
 
     catalog = json.loads(Path(__file__).with_name('ui_translations.json').read_text(encoding='utf-8'))
-    translations.register(module_name, {
-        locale: {
-            (context, text): row[index]
-            for text, row in catalog.items()
-            for context in (translations.contexts.default, translations.contexts.operator_default)
-        }
-        for index, locale in enumerate(LOCALES)
-    })
+    defaults = (translations.contexts.default, translations.contexts.operator_default)
+    messages = {}
+    for index, locale in enumerate(LOCALES):
+        messages[locale] = {}
+        for text, row in catalog.items():
+            contexts = (CONTEXT,) if text in CONTEXT_ONLY else defaults
+            if text in CONTEXT_SHARED:
+                contexts += (CONTEXT,)
+            for context in contexts:
+                messages[locale][context, text] = row[index]
+    translations.register(module_name, messages)
 
 
 def unregister_translations(module_name):

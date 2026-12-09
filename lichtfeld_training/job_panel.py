@@ -38,7 +38,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     if reader_stopped:
         job.operator("lichtfeld.reconnect_job", text="Reconnect viewer", icon="FILE_REFRESH")
     if not capture_only and phase in workflow.TERMINAL and 'iteration' in status:
-        job.label(text=translate("Reached step {step}", step=f"{int(status['iteration']):,}"))
+        job.label(text=translate("Reached step {step}", step=int(status["iteration"])))
     if settings.running:
         step = int(status.get("iteration", 0))
         total = int(status.get("iterations", status.get("job", {}).get("iterations", 0)))
@@ -51,7 +51,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         elif phase in workflow.STARTUP_PHASES or not total:
             text = translate('Preparing…')
         else:
-            text = translate("Step {step} / {total}", step=f"{step:,}", total=f"{total:,}")
+            text = translate("Step {step} / {total}", step=step, total=total)
         if not animation or (phase in {"rendering", "finalizing capture"} and "capture_ordinal" in status):
             fraction = settings.progress
             if animation and "capture_ordinal" in status:
@@ -221,7 +221,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if recorded.get('cameras') or (size.get('width') and size.get('height')) or (not capture_only and recorded.get('iterations')):
             details.label(text='Settings used for this job', icon='PRESET')
             if recorded.get('cameras'):
-                details.label(text=translate("{count} capture cameras", count=f"{len(recorded['cameras']):,}"))
+                details.label(text=translate("Capture cameras: {count}", count=len(recorded["cameras"])))
             if size.get('width') and size.get('height'):
                 details.label(text=f"{size['width']} × {size['height']} px")
             if not capture_only and recorded.get('iterations'):

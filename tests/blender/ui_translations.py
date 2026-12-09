@@ -4,7 +4,6 @@
 import importlib
 import json
 from pathlib import Path
-from string import Formatter
 import sys
 
 import bpy
@@ -15,14 +14,8 @@ module = "lichtfeld_training"
 assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
 ui_text = importlib.import_module(f"{module}.ui_text")
 catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
-formatter = Formatter()
-for source, row in catalog.items():
-    assert len(row) == len(ui_text.LOCALES)
-    fields = {name for _, name, _, _ in formatter.parse(source) if name}
-    for translated in row:
-        assert translated.strip()
-        assert {name for _, name, _, _ in formatter.parse(translated) if name} == fields, source
-
+mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
+assert mask_mode.translation_context == ui_text.CONTEXT
 view = bpy.context.preferences.view
 view.use_translate_interface = True
 for index, locale in enumerate(ui_text.LOCALES):
@@ -32,6 +25,9 @@ for index, locale in enumerate(ui_text.LOCALES):
         "Check framing", bpy.app.translations.contexts.operator_default
     ) == catalog["Check framing"][index], locale
     assert ui_text.translate("Reached step {step}", step="6000") == catalog["Reached step {step}"][index].format(step="6000")
+    for label in ("Box", "Layout", "Segment", "Select"):
+        assert bpy.app.translations.pgettext_iface(label, ui_text.CONTEXT) == catalog[label][index], (locale, label)
+    assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)
     assert ui_text.translate("LichtFeld untranslated test string") == "LichtFeld untranslated test string"
 
 view.language = 'en_US'

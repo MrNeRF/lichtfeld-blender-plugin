@@ -9,6 +9,7 @@ import numpy as np
 from bpy.props import BoolProperty, FloatProperty
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from .ui_text import CONTEXT as UI_CONTEXT
 from . import preflight, rig_geometry, rig_edit, capture_preview, capture_settings
 from .ui_text import draw_paragraph
 from .visibility import object_steps
@@ -33,7 +34,7 @@ _FRAMING_HINTS = {
 def draw_camera_row(layout, name, detail=''):
     row = layout.split(factor=.78)
     row.label(text=f'Camera: “{name}”{detail}')
-    row.operator('lichtfeld.inspect_capture_camera', text='Select').camera_name = name
+    row.operator('lichtfeld.inspect_capture_camera', text='Select', text_ctxt=UI_CONTEXT).camera_name = name
 
 
 def surface_steps(context, *, keep_geometry=False):
