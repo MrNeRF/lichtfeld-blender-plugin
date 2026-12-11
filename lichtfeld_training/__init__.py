@@ -6,6 +6,7 @@ import math
 import json
 import os
 from pathlib import Path
+from stat import S_ISDIR
 import subprocess
 import shutil
 import sys
@@ -3256,6 +3257,32 @@ def unloading(_):
     capture_preview.cleanup()
 
 
+def recover_missing_job(scene):
+    settings = scene.lichtfeld_training
+    directory = settings.job_directory
+    if not directory or settings.attached_session or not scene.is_editable:
+        return False
+    try:
+        if S_ISDIR(Path(bpy.path.abspath(directory)).stat().st_mode):
+            return False
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    except OSError:
+        # An inaccessible folder may still belong to a live job.
+        return False
+
+    settings.job_directory = ""
+    if settings.previous_job == directory:
+        settings.previous_job = ""
+    if settings.dataset_job_directory == directory:
+        settings.dataset_job_directory = ""
+    scene.pop("lichtfeld_expected_job", None)
+    scene.pop("lichtfeld_auto_add_sequence", None)
+    settings.mode = "NEW"
+    settings.detail = "The training job folder is missing. Open the job from its new location or start a new capture."
+    return True
+
+
 @persistent
 def loaded(_):
     from . import animation_preview
@@ -3279,7 +3306,7 @@ def loaded(_):
         settings.test_render_cancel = False
         settings.test_render_sample = settings.test_render_samples = 0
         capture_preview.camera_changed(settings, None)
-        if not source or settings.job_directory or settings.attached_session:
+        if recover_missing_job(scene) or not source or settings.job_directory or settings.attached_session:
             continue
         name = scene.name
         def done(root, scene=scene, source=source):

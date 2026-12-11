@@ -314,3 +314,32 @@ appended = target.scenes[0].lichtfeld_training
 assert appended.dataset_mode == 'EXPORT' and appended.capture_timing == 'RANGE'
 assert appended.animation_step == 3
 print('LEGACY_ANIMATION_APPEND_MIGRATION_PASS', flush=True)
+
+# A saved animation capture returns to setup if its local job has been moved.
+scene = bpy.context.scene
+s = scene.lichtfeld_training
+job = area / 'active-animation-job'
+job.mkdir()
+s.capture_timing = 'RANGE'
+s.animation_range = 'CUSTOM'
+s.animation_start, s.animation_end, s.animation_step = 2, 20, 2
+s.job_directory = str(job)
+s.dataset_job_directory = s.job_directory
+scene['lichtfeld_auto_add_sequence'] = 'old-animation'
+scene['lichtfeld_expected_job'] = 'old-animation'
+saved_animation = area / 'missing-job-animation.blend'
+bpy.ops.wm.save_as_mainfile(filepath=str(saved_animation))
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+assert bpy.context.scene.lichtfeld_training.job_directory
+job.rename(area / 'moved-animation-job')
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+scene = bpy.context.scene
+s = scene.lichtfeld_training
+assert not s.job_directory and not s.dataset_job_directory and not s.running
+assert s.mode == 'NEW' and s.detail.startswith("The training job folder is missing.")
+assert s.capture_timing == 'RANGE'
+assert (s.animation_range, s.animation_start, s.animation_end, s.animation_step) == ('CUSTOM', 2, 20, 2)
+assert 'lichtfeld_auto_add_sequence' not in scene and 'lichtfeld_expected_job' not in scene
+ext.ui_runtime.tick()
+assert ext.ui_runtime.peek(scene) is None
+print('MISSING_ANIMATION_JOB_RETURNS_TO_CAPTURE_SETUP_PASS', flush=True)
