@@ -69,7 +69,8 @@ class WorkflowTests(unittest.TestCase):
    replacement=source.with_suffix('.tmp');replacement.write_bytes(b'replaced')
    replacement.replace(source)
    self.assertIsNone(jobs.remembered_job(index,job['source_file'],'Scene'))
-   self.assertEqual(Path(jobs.load_job(str(manifest))),root.resolve())
+   # A saved connection keeps its drive or short-path spelling on Windows.
+   self.assertEqual(Path(jobs.load_job(str(manifest))),root.absolute())
    newer=root.parent/'newer';newer.mkdir()
    next_job={**job,'id':'newer','root':str(newer),'source_identity':jobs.source_identity(source.stat())}
    jobs.atomic_json(newer/'job.json',next_job)
