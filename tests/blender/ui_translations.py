@@ -21,10 +21,17 @@ ui_text = importlib.import_module(f"{module}.ui_text")
 catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
-missing_job = "The training job folder is missing. Open the job from its new location or start a new capture."
+job_messages = (
+    "Checking the saved job…",
+    "Retry job connection",
+    "The job file was not found. Open it from its new location or start a new capture.",
+    "Cannot access the job file. Check the drive, network connection or permissions, then retry.",
+    "The job file is invalid. Open another job or start a new capture.",
+)
 for index, locale in enumerate(ui_text.LOCALES):
     view.language = locale
-    assert ui_text.translate(missing_job) == catalog[missing_job][index], locale
+    for message in job_messages:
+        assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
     assert bpy.app.translations.pgettext_iface(
         "Check framing", bpy.app.translations.contexts.operator_default

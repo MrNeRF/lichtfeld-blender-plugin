@@ -315,11 +315,21 @@ assert appended.dataset_mode == 'EXPORT' and appended.capture_timing == 'RANGE'
 assert appended.animation_step == 3
 print('LEGACY_ANIMATION_APPEND_MIGRATION_PASS', flush=True)
 
-# A saved animation capture returns to setup if its local job has been moved.
+# Reopen, go back, and open explicitly through the same asynchronous validation.
+def wait_for_job_check(settings):
+    deadline = time.monotonic() + 5
+    while settings.operation_busy and time.monotonic() < deadline:
+        ext.ui_runtime.tick()
+        time.sleep(.01)
+    assert not settings.operation_busy, settings.detail
+
+
 scene = bpy.context.scene
 s = scene.lichtfeld_training
 job = area / 'active-animation-job'
 job.mkdir()
+job_file = job / 'job.json'
+ext.atomic_json(job_file, {'schema': ext.SCHEMA, 'id': 'old-animation'})
 s.capture_timing = 'RANGE'
 s.animation_range = 'CUSTOM'
 s.animation_start, s.animation_end, s.animation_step = 2, 20, 2
@@ -330,16 +340,61 @@ scene['lichtfeld_expected_job'] = 'old-animation'
 saved_animation = area / 'missing-job-animation.blend'
 bpy.ops.wm.save_as_mainfile(filepath=str(saved_animation))
 bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
-assert bpy.context.scene.lichtfeld_training.job_directory
-job.rename(area / 'moved-animation-job')
+s = bpy.context.scene.lichtfeld_training
+wait_for_job_check(s)
+assert s.job_directory == str(job) and not s.retry_job_file
+
+moved = job.rename(area / 'moved-animation-job')
+assert bpy.ops.lichtfeld.reconnect_job() == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and not s.running and s.retry_job_file == str(job_file)
+assert ext.ui_runtime.peek(bpy.context.scene) is None
 bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
 scene = bpy.context.scene
 s = scene.lichtfeld_training
-assert not s.job_directory and not s.dataset_job_directory and not s.running
-assert s.mode == 'NEW' and s.detail.startswith("The training job folder is missing.")
+wait_for_job_check(s)
+assert not s.job_directory and not s.running
+assert s.mode == 'NEW' and s.detail.startswith("The job file was not found.")
+assert s.retry_job_file == str(job_file)
 assert s.capture_timing == 'RANGE'
 assert (s.animation_range, s.animation_start, s.animation_end, s.animation_step) == ('CUSTOM', 2, 20, 2)
-assert 'lichtfeld_auto_add_sequence' not in scene and 'lichtfeld_expected_job' not in scene
-ext.ui_runtime.tick()
 assert ext.ui_runtime.peek(scene) is None
-print('MISSING_ANIMATION_JOB_RETURNS_TO_CAPTURE_SETUP_PASS', flush=True)
+
+# An existing directory without job.json does not create an observer either.
+job.mkdir()
+s.previous_job = str(job)
+assert bpy.ops.lichtfeld.previous_job() == {'FINISHED'}
+wait_for_job_check(s)
+assert s.previous_job == str(job) and not s.job_directory
+assert ext.ui_runtime.peek(scene) is None
+
+# A temporarily unavailable file stays available for retry.
+with patch.object(ext.jobs, 'load_job', side_effect=PermissionError('offline')):
+    assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+    wait_for_job_check(s)
+assert s.detail.startswith('Cannot access the job file.')
+assert s.retry_job_file == str(job_file) and not s.job_directory
+
+(moved / 'job.json').rename(job_file)
+assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+wait_for_job_check(s)
+assert s.job_directory == str(job) and not s.retry_job_file and not s.previous_job
+
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+s = bpy.context.scene.lichtfeld_training
+wait_for_job_check(s)
+assert s.job_directory == str(job)
+ext.ui_runtime.clear()
+s.job_directory = ''
+s.running = False
+assert bpy.ops.lichtfeld.load_job(filepath=str(moved / 'job.json')) == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and s.retry_job_file == str(moved / 'job.json')
+assert s.detail.startswith('The job file was not found.')
+invalid = moved / 'job.json'
+invalid.write_text('{"schema": true, "id": "invalid"}', encoding='utf-8')
+assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and s.retry_job_file == str(invalid)
+assert s.detail.startswith('The job file is invalid.')
+print('MISSING_ANIMATION_JOB_AND_RECONNECT_PASS', flush=True)

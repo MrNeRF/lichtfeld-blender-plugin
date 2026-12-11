@@ -6,7 +6,6 @@ import math
 import json
 import os
 from pathlib import Path
-from stat import S_ISDIR
 import subprocess
 import shutil
 import sys
@@ -330,6 +329,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     dataset_coverage: StringProperty(default="Framing not checked", options={"SKIP_SAVE"})
     dataset_summary: StringProperty(default="Choose a saved job or reuse the current job", options={"SKIP_SAVE"})
     previous_job: StringProperty(subtype="DIR_PATH")
+    retry_job_file: StringProperty(subtype="FILE_PATH")
     operation_busy: BoolProperty(default=False, options={"SKIP_SAVE"})
     test_render_sample: IntProperty(options={'SKIP_SAVE'})
     test_render_samples: IntProperty(options={'SKIP_SAVE'})
@@ -2263,19 +2263,63 @@ class LF_OT_detach_session(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def reconnect_local_job(scene, path, *, previous=False, restoring=False):
+    """Validate every saved local connection before creating an observer."""
+    settings = scene.lichtfeld_training
+    path = bpy.path.abspath(path)
+    settings.retry_job_file = path
+    settings.operation_busy = True
+    settings.detail = "Checking the saved job…"
+
+    def done(outcome):
+        settings = scene.lichtfeld_training
+        if settings.retry_job_file != path or not settings.operation_busy:
+            return
+        directory, message = outcome
+        settings.operation_busy = False
+        settings.detail = message
+        if not directory:
+            if settings.job_directory or settings.attached_session:
+                ui_runtime.report_notice("WARNING", translate(message))
+            return
+        settings.attached_session = ""
+        settings.job_directory = directory
+        settings.retry_job_file = ""
+        if previous or settings.previous_job == directory:
+            settings.previous_job = ""
+        if not restoring:
+            scene.pop("lichtfeld_auto_add_sequence", None)
+        ui_runtime.reconnect(scene)
+
+    def failed(_error):
+        done(("", "Cannot access the job file. Check the drive, network connection or permissions, then retry."))
+
+    ui_runtime.submit(lambda: jobs.reconnect_job(path), done, failed)
+
+
 class LF_OT_previous_job(bpy.types.Operator):
     bl_idname = "lichtfeld.previous_job"
     bl_label = "Return to previous job"
     bl_description = "Return to the job viewed before preparing this setup or connecting an external trainer"
 
+    retry: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+
     @classmethod
     def poll(cls, context):
         s = context.scene.lichtfeld_training
-        return bool(s.previous_job) and not s.running and not s.attached_session and not s.operation_busy
+        return bool(s.previous_job or s.retry_job_file) and not s.running and not s.attached_session and not s.operation_busy
 
     def execute(self, context):
-        s = context.scene.lichtfeld_training
-        s.job_directory, s.previous_job = s.previous_job, ""
+        scene = context.scene
+        s = scene.lichtfeld_training
+        if self.retry:
+            if not s.retry_job_file:
+                return {"CANCELLED"}
+            reconnect_local_job(scene, s.retry_job_file, restoring=True)
+        else:
+            if not s.previous_job:
+                return {"CANCELLED"}
+            reconnect_local_job(scene, str(Path(bpy.path.abspath(s.previous_job)) / "job.json"), previous=True)
         return {"FINISHED"}
 
 
@@ -2309,7 +2353,18 @@ class LF_OT_reconnect(bpy.types.Operator):
 
     def execute(self, context):
         scene = preview_scene.source_scene(context.scene) or context.scene
-        ui_runtime.reconnect(scene)
+        settings = scene.lichtfeld_training
+        if settings.operation_busy:
+            return {"CANCELLED"}
+        if settings.job_directory and not settings.attached_session:
+            directory = bpy.path.abspath(settings.job_directory)
+            settings.job_directory = ""
+            settings.running = False
+            settings.mode = "NEW"
+            ui_runtime.reconnect(scene)
+            reconnect_local_job(scene, str(Path(directory) / "job.json"), restoring=True)
+        else:
+            ui_runtime.reconnect(scene)
         return {"FINISHED"}
 
 
@@ -2321,9 +2376,13 @@ class LF_OT_load_job(bpy.types.Operator):
     filter_glob: StringProperty(default="job.json", options={"HIDDEN"})
 
     def invoke(self, context, event):
-        folder = preflight.jobs_folder(preferences(context))
-        if folder and os.path.isdir(folder):
-            self.filepath = os.path.join(folder, "")
+        retry = context.scene.lichtfeld_training.retry_job_file
+        if retry:
+            self.filepath = retry
+        else:
+            folder = preflight.jobs_folder(preferences(context))
+            if folder and os.path.isdir(folder):
+                self.filepath = os.path.join(folder, "")
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
@@ -2332,19 +2391,7 @@ class LF_OT_load_job(bpy.types.Operator):
         if scene.lichtfeld_training.running or scene.lichtfeld_training.operation_busy:
             self.report({"ERROR"}, "Wait for the active job before opening another")
             return {"CANCELLED"}
-        path = self.filepath
-        scene.lichtfeld_training.operation_busy = True
-        def done(directory):
-            settings = scene.lichtfeld_training
-            settings.attached_session = ""
-            settings.job_directory = directory
-            scene.pop("lichtfeld_auto_add_sequence", None)
-            ui_runtime.reconnect(scene)
-            settings.operation_busy = False
-        def failed(error):
-            scene.lichtfeld_training.operation_busy = False
-            ui_runtime.report_notice('ERROR', 'Could not open job: ' + error)
-        ui_runtime.submit(lambda: jobs.load_job(path), done, failed)
+        reconnect_local_job(scene, self.filepath)
         return {"FINISHED"}
 
 
@@ -3044,6 +3091,9 @@ def draw_training(self, context):
         return
     if settings.detail:
         wrapped(layout, settings.detail)
+    if settings.retry_job_file and not settings.operation_busy:
+        wrapped(layout, settings.retry_job_file)
+        layout.operator("lichtfeld.previous_job", text="Retry job connection", icon="FILE_REFRESH").retry = True
     if settings.test_render_active:
         capture_preview.draw_test_progress(layout, settings)
         layout.operator('lichtfeld.cancel_capture_test')
@@ -3080,7 +3130,8 @@ def draw_training(self, context):
         preset = settings.get('quality_preset')
         if preset and settings.quality == 'CUSTOM':
             setup.label(text=f'{preset.title()} · modified')
-    if settings.previous_job:
+    if settings.previous_job and (not settings.retry_job_file or
+            Path(bpy.path.abspath(settings.previous_job)) != Path(settings.retry_job_file).parent):
         back = setup.row()
         back.operator('lichtfeld.previous_job', text='Back to previous job', icon='BACK')
     if settings.dataset_mode == "REUSE":
@@ -3257,32 +3308,6 @@ def unloading(_):
     capture_preview.cleanup()
 
 
-def recover_missing_job(scene):
-    settings = scene.lichtfeld_training
-    directory = settings.job_directory
-    if not directory or settings.attached_session or not scene.is_editable:
-        return False
-    try:
-        if S_ISDIR(Path(bpy.path.abspath(directory)).stat().st_mode):
-            return False
-    except (FileNotFoundError, NotADirectoryError):
-        pass
-    except OSError:
-        # An inaccessible folder may still belong to a live job.
-        return False
-
-    settings.job_directory = ""
-    if settings.previous_job == directory:
-        settings.previous_job = ""
-    if settings.dataset_job_directory == directory:
-        settings.dataset_job_directory = ""
-    scene.pop("lichtfeld_expected_job", None)
-    scene.pop("lichtfeld_auto_add_sequence", None)
-    settings.mode = "NEW"
-    settings.detail = "The training job folder is missing. Open the job from its new location or start a new capture."
-    return True
-
-
 @persistent
 def loaded(_):
     from . import animation_preview
@@ -3306,7 +3331,13 @@ def loaded(_):
         settings.test_render_cancel = False
         settings.test_render_sample = settings.test_render_samples = 0
         capture_preview.camera_changed(settings, None)
-        if recover_missing_job(scene) or not source or settings.job_directory or settings.attached_session:
+        if settings.job_directory and not settings.attached_session and scene.is_editable:
+            directory_to_restore = bpy.path.abspath(settings.job_directory)
+            settings.job_directory = ""
+            settings.mode = "NEW"
+            reconnect_local_job(scene, str(Path(directory_to_restore) / "job.json"), restoring=True)
+            continue
+        if not source or settings.job_directory or settings.attached_session or settings.retry_job_file:
             continue
         name = scene.name
         def done(root, scene=scene, source=source):

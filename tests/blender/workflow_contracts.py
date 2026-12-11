@@ -427,7 +427,14 @@ with patch.object(ext,'refresh_sessions') as scan:
  scan.assert_called_once()
  bpy.data.scenes.remove(other)
  assert bpy.ops.lichtfeld.setup_view(mode='NEW')=={'FINISHED'}
-assert bpy.ops.lichtfeld.previous_job()=={'FINISHED'} and s.job_directory=='/previous/job'
+with patch.object(ext.jobs, 'reconnect_job', return_value=('/previous/job', '')):
+ assert bpy.ops.lichtfeld.previous_job()=={'FINISHED'}
+ from time import monotonic, sleep
+ deadline = monotonic() + 5
+ while s.operation_busy and monotonic() < deadline:
+  ext.ui_runtime.tick()
+  sleep(.01)
+assert s.job_directory=='/previous/job' and not s.previous_job
 assert not bpy.ops.lichtfeld.setup_view.poll()
 s.job_directory='';s.operation_busy=True
 assert not bpy.ops.lichtfeld.setup_view.poll()

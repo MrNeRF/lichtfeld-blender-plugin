@@ -146,8 +146,8 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
         raise
 
 
-def read_job(path):
-    job = read_job_json(path)
+def read_job(path, *, strict=False):
+    job = read_job_json(path, strict=True) if strict else read_job_json(path)
     if (not isinstance(job, dict) or type(job.get("schema")) is not int
             or job["schema"] != SCHEMA or not isinstance(job.get("id"), str)
             or not job["id"] or len(job["id"]) > 256):
@@ -186,9 +186,26 @@ def discard_test_job(root, terminal_state):
 
 
 def load_job(path):
-    path = Path(path).resolve()
-    read_job(path)
-    return str(path.parent)
+    path = Path(path)
+    if path.name != "job.json":
+        raise ValueError("Choose a LichtFeld Training job.json")
+    directory = path.parent.resolve()
+    read_job(directory / path.name, strict=True)
+    return str(directory)
+
+
+def reconnect_job(path):
+    """Validate the saved job on a worker and return a translatable outcome."""
+    try:
+        return load_job(path), ""
+    except OSError as error:
+        # Windows can map unavailable shares or drives to FileNotFoundError.
+        if (isinstance(error, (FileNotFoundError, NotADirectoryError))
+                and getattr(error, "winerror", None) not in {15, 21, 53, 64, 67, 1231}):
+            return "", "The job file was not found. Open it from its new location or start a new capture."
+        return "", "Cannot access the job file. Check the drive, network connection or permissions, then retry."
+    except (ValueError, RecursionError):
+        return "", "The job file is invalid. Open another job or start a new capture."
 
 
 def open_folder(path):

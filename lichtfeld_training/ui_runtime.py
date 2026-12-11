@@ -449,6 +449,7 @@ def reset_for_new_training(scene):
     if settings.job_directory:
         settings.previous_job = settings.job_directory
     settings.job_directory = ""
+    settings.retry_job_file = ""
     scene["lichtfeld_expected_job"] = "__preparing_new_training__"
     settings.result_object = None
     settings.running = False
