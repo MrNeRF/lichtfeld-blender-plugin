@@ -24,6 +24,7 @@ assert mask_mode.translation_context == ui_text.CONTEXT
 job_messages = (
     "Checking the saved job…",
     "Retry job connection",
+    "Try to reconnect to the saved job without starting another trainer",
     "The job file was not found. Open it from its new location or start a new capture.",
     "Cannot access the job file. Check the drive, network connection or permissions, then retry.",
     "The job file is invalid. Open another job or start a new capture.",

@@ -147,7 +147,7 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
 
 
 def read_job(path, *, strict=False):
-    job = read_job_json(path, strict=True) if strict else read_job_json(path)
+    job = read_job_json(path, strict=strict)
     if (not isinstance(job, dict) or type(job.get("schema")) is not int
             or job["schema"] != SCHEMA or not isinstance(job.get("id"), str)
             or not job["id"] or len(job["id"]) > 256):
@@ -189,9 +189,12 @@ def load_job(path):
     path = Path(path)
     if path.name != "job.json":
         raise ValueError("Choose a LichtFeld Training job.json")
-    directory = path.parent.resolve()
+    directory = Path(os.path.abspath(path.parent))
     read_job(directory / path.name, strict=True)
     return str(directory)
+
+
+JOB_ACCESS_ERROR = "Cannot access the job file. Check the drive, network connection or permissions, then retry."
 
 
 def reconnect_job(path):
@@ -199,11 +202,16 @@ def reconnect_job(path):
     try:
         return load_job(path), ""
     except OSError as error:
-        # Windows can map unavailable shares or drives to FileNotFoundError.
-        if (isinstance(error, (FileNotFoundError, NotADirectoryError))
-                and getattr(error, "winerror", None) not in {15, 21, 53, 64, 67, 1231}):
+        # Windows can report an unmounted drive as a missing path.
+        code = getattr(error, "winerror", None)
+        if code == 3 and (anchor := Path(path).anchor):
+            try:
+                Path(anchor).stat()
+            except OSError:
+                return "", JOB_ACCESS_ERROR
+        if isinstance(error, (FileNotFoundError, NotADirectoryError)) and code not in {15, 21, 53, 64, 67, 1231}:
             return "", "The job file was not found. Open it from its new location or start a new capture."
-        return "", "Cannot access the job file. Check the drive, network connection or permissions, then retry."
+        return "", JOB_ACCESS_ERROR
     except (ValueError, RecursionError):
         return "", "The job file is invalid. Open another job or start a new capture."
 

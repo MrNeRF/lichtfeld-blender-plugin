@@ -2263,10 +2263,11 @@ class LF_OT_detach_session(bpy.types.Operator):
         return {"FINISHED"}
 
 
-def reconnect_local_job(scene, path, *, previous=False, restoring=False):
+def reconnect_local_job(scene, path, *, previous=False, restoring=False, viewer=False, notify=False):
     """Validate every saved local connection before creating an observer."""
     settings = scene.lichtfeld_training
     path = bpy.path.abspath(path)
+    original_directory = settings.job_directory if viewer else ""
     settings.retry_job_file = path
     settings.operation_busy = True
     settings.detail = "Checking the saved job…"
@@ -2279,20 +2280,26 @@ def reconnect_local_job(scene, path, *, previous=False, restoring=False):
         settings.operation_busy = False
         settings.detail = message
         if not directory:
-            if settings.job_directory or settings.attached_session:
+            if viewer and settings.job_directory == original_directory and message != jobs.JOB_ACCESS_ERROR:
+                settings.job_directory = ""
+                settings.running = False
+                settings.mode = "NEW"
+                ui_runtime.reconnect(scene)
+            if notify or settings.job_directory or settings.attached_session:
                 ui_runtime.report_notice("WARNING", translate(message))
             return
         settings.attached_session = ""
-        settings.job_directory = directory
+        settings.job_directory = original_directory or directory
         settings.retry_job_file = ""
-        if previous or settings.previous_job == directory:
+        if previous or (settings.previous_job and
+                os.path.normcase(os.path.abspath(bpy.path.abspath(settings.previous_job))) == os.path.normcase(directory)):
             settings.previous_job = ""
         if not restoring:
             scene.pop("lichtfeld_auto_add_sequence", None)
         ui_runtime.reconnect(scene)
 
     def failed(_error):
-        done(("", "Cannot access the job file. Check the drive, network connection or permissions, then retry."))
+        done(("", jobs.JOB_ACCESS_ERROR))
 
     ui_runtime.submit(lambda: jobs.reconnect_job(path), done, failed)
 
@@ -2303,6 +2310,10 @@ class LF_OT_previous_job(bpy.types.Operator):
     bl_description = "Return to the job viewed before preparing this setup or connecting an external trainer"
 
     retry: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+
+    @classmethod
+    def description(cls, context, properties):
+        return translate("Try to reconnect to the saved job without starting another trainer") if properties.retry else cls.bl_description
 
     @classmethod
     def poll(cls, context):
@@ -2358,11 +2369,7 @@ class LF_OT_reconnect(bpy.types.Operator):
             return {"CANCELLED"}
         if settings.job_directory and not settings.attached_session:
             directory = bpy.path.abspath(settings.job_directory)
-            settings.job_directory = ""
-            settings.running = False
-            settings.mode = "NEW"
-            ui_runtime.reconnect(scene)
-            reconnect_local_job(scene, str(Path(directory) / "job.json"), restoring=True)
+            reconnect_local_job(scene, str(Path(directory) / "job.json"), restoring=True, viewer=True)
         else:
             ui_runtime.reconnect(scene)
         return {"FINISHED"}
@@ -2391,7 +2398,7 @@ class LF_OT_load_job(bpy.types.Operator):
         if scene.lichtfeld_training.running or scene.lichtfeld_training.operation_busy:
             self.report({"ERROR"}, "Wait for the active job before opening another")
             return {"CANCELLED"}
-        reconnect_local_job(scene, self.filepath)
+        reconnect_local_job(scene, self.filepath, notify=True)
         return {"FINISHED"}
 
 
@@ -3331,12 +3338,15 @@ def loaded(_):
         settings.test_render_cancel = False
         settings.test_render_sample = settings.test_render_samples = 0
         capture_preview.camera_changed(settings, None)
-        if settings.job_directory and not settings.attached_session and scene.is_editable:
-            directory_to_restore = bpy.path.abspath(settings.job_directory)
-            settings.job_directory = ""
-            settings.mode = "NEW"
-            reconnect_local_job(scene, str(Path(directory_to_restore) / "job.json"), restoring=True)
-            continue
+        if scene.is_editable:
+            settings.operation_busy = False
+            if not settings.attached_session and (settings.job_directory or settings.retry_job_file):
+                current = settings.job_directory
+                path = str(Path(bpy.path.abspath(current)) / "job.json") if current else settings.retry_job_file
+                settings.job_directory = ""
+                settings.mode = "NEW"
+                reconnect_local_job(scene, path, restoring=True)
+                continue
         if not source or settings.job_directory or settings.attached_session or settings.retry_job_file:
             continue
         name = scene.name
