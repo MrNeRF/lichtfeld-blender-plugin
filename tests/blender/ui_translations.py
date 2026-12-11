@@ -25,6 +25,7 @@ job_messages = (
     "Checking the saved job…",
     "Retry job connection",
     "Try to reconnect to the saved job without starting another trainer",
+    "Return to the job viewed before preparing this setup or connecting an external trainer",
     "The job file was not found. Open it from its new location or start a new capture.",
     "Cannot access the job file. Check the drive, network connection or permissions, then retry.",
     "The job file is invalid. Open another job or start a new capture.",

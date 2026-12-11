@@ -2276,11 +2276,14 @@ def reconnect_local_job(scene, path, *, previous=False, restoring=False, viewer=
         settings = scene.lichtfeld_training
         if settings.retry_job_file != path or not settings.operation_busy:
             return
-        directory, message = outcome
         settings.operation_busy = False
+        if viewer and (settings.job_directory != original_directory or settings.attached_session):
+            settings.retry_job_file = ""
+            return
+        directory, message = outcome
         settings.detail = message
         if not directory:
-            if viewer and settings.job_directory == original_directory and message != jobs.JOB_ACCESS_ERROR:
+            if viewer and message != jobs.JOB_ACCESS_ERROR:
                 settings.job_directory = ""
                 settings.running = False
                 settings.mode = "NEW"
@@ -2313,7 +2316,8 @@ class LF_OT_previous_job(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return translate("Try to reconnect to the saved job without starting another trainer") if properties.retry else cls.bl_description
+        return translate("Try to reconnect to the saved job without starting another trainer"
+                         if properties.retry else cls.bl_description)
 
     @classmethod
     def poll(cls, context):
