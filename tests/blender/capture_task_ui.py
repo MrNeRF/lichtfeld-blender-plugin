@@ -314,3 +314,112 @@ appended = target.scenes[0].lichtfeld_training
 assert appended.dataset_mode == 'EXPORT' and appended.capture_timing == 'RANGE'
 assert appended.animation_step == 3
 print('LEGACY_ANIMATION_APPEND_MIGRATION_PASS', flush=True)
+
+# Reopen, go back, and open explicitly through the same asynchronous validation.
+def wait_for_job_check(settings):
+    deadline = time.monotonic() + 5
+    while settings.operation_busy and time.monotonic() < deadline:
+        ext.ui_runtime.tick()
+        time.sleep(.01)
+    assert not settings.operation_busy, settings.detail
+
+
+scene = bpy.context.scene
+s = scene.lichtfeld_training
+job = area / 'active-animation-job'
+job.mkdir()
+job_file = job / 'job.json'
+ext.atomic_json(job_file, {'schema': ext.SCHEMA, 'id': 'old-animation'})
+s.capture_timing = 'RANGE'
+s.animation_range = 'CUSTOM'
+s.animation_start, s.animation_end, s.animation_step = 2, 20, 2
+s.job_directory = str(job)
+s.dataset_job_directory = s.job_directory
+scene['lichtfeld_auto_add_sequence'] = 'old-animation'
+scene['lichtfeld_expected_job'] = 'old-animation'
+saved_animation = area / 'missing-job-animation.blend'
+bpy.ops.wm.save_as_mainfile(filepath=str(saved_animation))
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+s = bpy.context.scene.lichtfeld_training
+wait_for_job_check(s)
+assert s.job_directory == str(job) and not s.retry_job_file
+observer = ext.ui_runtime.peek(bpy.context.scene)
+with patch.object(ext.jobs, 'load_job', side_effect=PermissionError('offline')):
+    assert bpy.ops.lichtfeld.reconnect_job() == {'FINISHED'}
+    wait_for_job_check(s)
+assert s.job_directory == str(job)
+assert ext.ui_runtime.peek(bpy.context.scene) is observer
+
+moved = job.rename(area / 'moved-animation-job')
+assert bpy.ops.lichtfeld.reconnect_job() == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and not s.running and s.retry_job_file == str(job_file)
+assert ext.ui_runtime.peek(bpy.context.scene) is None
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+scene = bpy.context.scene
+s = scene.lichtfeld_training
+wait_for_job_check(s)
+assert not s.job_directory and not s.running
+assert s.mode == 'NEW' and s.detail.startswith("The job file was not found.")
+assert s.retry_job_file == str(job_file)
+assert s.capture_timing == 'RANGE'
+assert (s.animation_range, s.animation_start, s.animation_end, s.animation_step) == ('CUSTOM', 2, 20, 2)
+assert ext.ui_runtime.peek(scene) is None
+
+# An existing directory without job.json does not create an observer either.
+job.mkdir()
+s.previous_job = str(job)
+assert bpy.ops.lichtfeld.previous_job() == {'FINISHED'}
+wait_for_job_check(s)
+assert s.previous_job == str(job) and not s.job_directory
+assert ext.ui_runtime.peek(scene) is None
+
+# A temporarily unavailable file stays available for retry.
+with patch.object(ext.jobs, 'load_job', side_effect=PermissionError('offline')):
+    assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+    wait_for_job_check(s)
+assert s.detail.startswith('Cannot access the job file.')
+assert s.retry_job_file == str(job_file) and not s.job_directory
+
+(moved / 'job.json').rename(job_file)
+# Save a failed connection and reopen it once storage is available.
+failed_save = area / 'saved-with-pending-job.blend'
+s.operation_busy = True  # Simulate saving while a check was still pending.
+bpy.ops.wm.save_as_mainfile(filepath=str(failed_save))
+bpy.ops.wm.open_mainfile(filepath=str(failed_save))
+s = bpy.context.scene.lichtfeld_training
+wait_for_job_check(s)
+assert s.job_directory == str(job) and not s.retry_job_file and not s.previous_job
+ext.ui_runtime.clear()
+s.job_directory = ''
+s.running = False
+s.retry_job_file = str(job_file)
+assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+wait_for_job_check(s)
+assert s.job_directory == str(job) and not s.retry_job_file and not s.previous_job
+
+bpy.ops.wm.open_mainfile(filepath=str(saved_animation))
+s = bpy.context.scene.lichtfeld_training
+wait_for_job_check(s)
+assert s.job_directory == str(job)
+ext.ui_runtime.clear()
+s.job_directory = ''
+s.running = False
+assert bpy.ops.lichtfeld.load_job(filepath=str(moved / 'job.json')) == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and s.retry_job_file == str(moved / 'job.json')
+assert s.detail.startswith('The job file was not found.')
+invalid = moved / 'job.json'
+invalid.write_text('{"schema": true, "id": "invalid"}', encoding='utf-8')
+assert bpy.ops.lichtfeld.previous_job(retry=True) == {'FINISHED'}
+wait_for_job_check(s)
+assert not s.job_directory and s.retry_job_file == str(invalid)
+assert s.detail.startswith('The job file is invalid.')
+if sys.platform == 'win32':
+    path_not_found = OSError(0, 'path not found', None, 3)
+    with patch.object(ext.jobs, 'load_job', side_effect=path_not_found):
+        with patch.object(Path, 'stat', side_effect=FileNotFoundError):
+            assert ext.jobs.reconnect_job(job_file) == ('', ext.jobs.JOB_ACCESS_ERROR)
+        with patch.object(Path, 'stat', return_value=object()):
+            assert ext.jobs.reconnect_job(job_file)[1].startswith('The job file was not found.')
+print('MISSING_ANIMATION_JOB_AND_RECONNECT_PASS', flush=True)

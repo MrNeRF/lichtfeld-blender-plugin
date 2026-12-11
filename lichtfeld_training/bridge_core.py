@@ -26,16 +26,18 @@ if not (__package__ or "").startswith("bl_ext."):
 from lichtfeld_sessions.transport import atomic_json, read_text_shared, process_alive, artifact_path, digest_stream, verified_artifact
 
 
-def read_json(path, default=None, *, max_chars=262144):
+def read_json(path, default=None, *, max_chars=262144, strict=False):
     try:
         return json.loads(read_text_shared(path, max_chars=max_chars))
     except (FileNotFoundError, PermissionError):
+        if strict:
+            raise
         return default
 
 
-def read_job_json(path, default=None):
+def read_job_json(path, default=None, *, strict=False):
     """Scene object lists are documents, rather than small live status messages."""
-    return read_json(path, default, max_chars=MAX_JOB_CHARS)
+    return read_json(path, default, max_chars=MAX_JOB_CHARS, strict=strict)
 
 
 def read_dataset_json(path, default=None):

@@ -172,7 +172,7 @@ settings.attached_session = ""
 temporary = tempfile.TemporaryDirectory(prefix="lf-review-workflow-")
 local_job = Path(temporary.name) / "owned-job"
 local_job.mkdir()
-(local_job / "job.json").write_text('{"id":"owned-local-job"}', encoding="utf-8")
+(local_job / "job.json").write_text('{"schema":1,"id":"owned-local-job"}', encoding="utf-8")
 settings.job_directory = ""
 
 settings.result_object = None
@@ -233,6 +233,7 @@ try:
     assert settings.previous_job == str(local_job)
 
     assert bpy.ops.lichtfeld.previous_job() == {"FINISHED"}
+    pump_until(lambda: not settings.operation_busy)
     assert settings.job_directory == str(local_job) and not settings.previous_job
     assert settings.result_object == external_snapshot, "Returning replaced the retained snapshot eagerly"
     assert publisher.record["state"] == "training", "Disconnect or return changed the external trainer"
