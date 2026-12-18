@@ -11,6 +11,14 @@ module = 'bl_ext.user_default.lichtfeld_training' if '--installed' in sys.argv e
 bpy.ops.preferences.addon_enable(module=module)
 ext = importlib.import_module(module)
 s=bpy.context.scene.lichtfeld_training
+# Adjacent arrow values must remain distinguishable after Blender formats scene units.
+for field in ('rig_radius', 'live_radius', 'rig_grid_distance', 'rig_path_spacing', 'rig_mesh_offset'):
+    prop = s.bl_rna.properties[field]
+    for metres in (1.7, 17.0, 170.0):
+        labels = {bpy.utils.units.to_string('METRIC', prop.unit, metres + delta, precision=prop.precision)
+                  for delta in (-.01, 0, .01)}
+        assert len(labels) == 3, (field, metres, labels)
+
 subject=bpy.data.collections.new("Rig subject")
 bpy.context.scene.collection.children.link(subject)
 cube=bpy.data.objects.get("Cube")

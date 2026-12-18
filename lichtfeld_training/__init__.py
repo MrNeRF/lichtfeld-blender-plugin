@@ -302,6 +302,10 @@ def mark_jitter_controls_used(settings, _context):
     settings['lichtfeld_jitter_controls_used'] = True
 
 
+# Blender formats lengths in significant digits. Keep arrow increments visible in scene units.
+_RIG_LENGTH_PRECISION = 6
+
+
 class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_reference: PointerProperty(type=LichtFeldRigReference, description='Independent subject used for camera placement; never restricts captured content')
     mode: EnumProperty(name="Workflow", items=[("NEW", "New", "Prepare a dataset or start a new training job"),
@@ -375,6 +379,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_auto_fit: BoolProperty(name="Automatic framing", default=True,
         description="Fit the rig reference at the chosen lens and output aspect; disable to choose an exact distance from the center")
     rig_radius: FloatProperty(name="Camera radius", default=3, min=.01, max=1000000, subtype="DISTANCE", unit="LENGTH",
+        precision=_RIG_LENGTH_PRECISION,
         description="Exact distance from the rig reference center; apply to update camera positions")
     rig_distance: FloatProperty(name="Minimum distance factor", default=1.0, min=1.0, max=100,
         description="Set a minimum distance in multiples of the reference bounding radius. Leave at 1 for automatic framing alone, or increase it to give the cameras more room")
@@ -397,7 +402,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Maximum angular deviation, including roll. Panoramic views rotate together around their station. Review coverage after applying")
     rig_variation_seed: IntProperty(name="Seed", default=0, min=0,
         description="Reproduce the same variation patterns by generated camera index; changing names or redrawing does not change the pattern")
-    live_radius: FloatProperty(name="Distance from center", min=.01, max=1000000,
+    live_radius: FloatProperty(name="Distance from center", min=.01, max=1000000, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', options=set(), get=rig_edit.live_radius_get,
         set=rig_edit.live_radius_set, description="Move generated cameras radially now; drag to adjust, Escape cancels the gesture")
     live_phase: FloatProperty(name="Orbit rotation", subtype='ANGLE', options=set(),
@@ -424,7 +429,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ('COUNT', 'Count', 'Choose evenly spaced camera positions; Panorama stations adds several views at each position'),
         ('SPACING', 'Maximum spacing', 'Choose the largest interval along the evaluated curve in world units; endpoints are included on open paths'),
         ('POINTS', 'Station points', 'Use each Poly control point as a station')])
-    rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001,
+    rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', description="Even intervals no larger than this distance along the curve; requires 4–1,000 positions")
     rig_station_shape: EnumProperty(name="Coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
         ('BAND', 'Horizontal band', 'Views at one elevation'),
@@ -452,10 +457,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000,
                                description="Number of parallel passes across the width of the guide")
     rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
-                                    subtype="DISTANCE", unit="LENGTH",
+                                    subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION,
                                     description="Distance from the guide along its normal, in world units")
     rig_mesh_orientation: EnumProperty(name="Look", items=[("INWARD", "Inward", "Look opposite the outward face normals"), ("OUTWARD", "Outward", "Look along the face normals"), ("TARGET", "Look at target", "Use the aim target controls")])
-    rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000, subtype="DISTANCE", unit="LENGTH")
+    rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000,
+        subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION)
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
     seed_points: IntProperty(name="Initial point budget", default=training_options.PROFILES['mrnf']['init_num_pts'], min=1000, max=250000)
     rig_orientation: EnumProperty(name="Orientation", items=[
@@ -2877,12 +2883,12 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
                 units = context.scene.unit_settings
                 distance = bpy.utils.units.to_string(units.system, 'LENGTH', radius * (units.scale_length if units.system != 'NONE' else 1),
-                                                     precision=4)
+                                                     precision=_RIG_LENGTH_PRECISION)
                 inner_ratio = rig.get('lichtfeld_inner_ratio')
                 if isinstance(inner_ratio, (int, float)) and 0 < inner_ratio < 1:
                     inner = bpy.utils.units.to_string(
                         units.system, 'LENGTH', radius * inner_ratio * (units.scale_length if units.system != 'NONE' else 1),
-                        precision=4)
+                        precision=_RIG_LENGTH_PRECISION)
                     box.label(text=f'Last outer / inner: {distance.rstrip()} / {inner.rstrip()}')
                     if radius * inner_ratio < rig.get('lichtfeld_reference_radius', 0):
                         wrapped(box, 'Inner cameras may enter the subject bounds.')
