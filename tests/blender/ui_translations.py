@@ -22,6 +22,21 @@ catalog = json.loads((root / module / "ui_translations.json").read_text(encoding
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
 job_messages = (
+    "Evaluate model",
+    "Keep best evaluated model",
+    "Use reserved views to evaluate the model",
+    "Keep an additional full model if an earlier evaluation scores higher",
+    "Automatically limited",
+    "Saved model",
+    "Full preview",
+    "Limited preview",
+    "Shared preview",
+    "No preview was produced",
+    "No saved model is available",
+    "Limit preview points only. Saved models keep all points",
+    "Switch models without changing training or saved files",
+    "Final model",
+    "Best evaluated",
     "Checking the saved job…",
     "Retry job connection",
     "Try to reconnect to the saved job without starting another trainer",
@@ -39,6 +54,8 @@ for index, locale in enumerate(ui_text.LOCALES):
         "Check framing", bpy.app.translations.contexts.operator_default
     ) == catalog["Check framing"][index], locale
     assert ui_text.translate("Reached step {step}", step="6000") == catalog["Reached step {step}"][index].format(step="6000")
+    shown = "Shown: step {step} · {count} points"
+    assert ui_text.translate(shown, step=42, count=1200) == catalog[shown][index].format(step=42, count=1200)
     for label in ("Box", "Capture", "Layout", "Segment", "Select", "Portal"):
         assert bpy.app.translations.pgettext_iface(label, ui_text.CONTEXT) == catalog[label][index], (locale, label)
     assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)

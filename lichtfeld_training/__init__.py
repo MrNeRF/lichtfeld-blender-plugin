@@ -534,7 +534,9 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     auto_temporal_steps: BoolProperty(name="Automatic temporal steps", default=True,
         description="Use 100 steps per captured frame, with a minimum of 6,000")
     enable_eval: BoolProperty(name="Evaluate model", default=False,
-                              description="Use reserved views to evaluate the model and keep the best-scoring result")
+                              description="Use reserved views to evaluate the model")
+    keep_best_evaluated: BoolProperty(name="Keep best evaluated model", default=False,
+        description="Keep an additional full model if an earlier evaluation scores higher")
     eval_interval: IntProperty(name="Save every", default=training_options.PROFILES['mrnf']['eval_steps'][0], min=1, max=100000,
                                description="Save checkpoints at this step interval and evaluate at the same steps when enabled")
     max_points: IntProperty(name="Gaussian budget", default=training_options.PROFILES['mrnf']['max_cap'], min=1000)
@@ -556,7 +558,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     preview_sh_degree: IntProperty(name="Preview SH limit", default=1, min=0, max=3,
         description="Maximum SH degree in limited previews. SH 0 keeps base color only. Training, checkpoints and saved results keep their configured SH degree")
     preview_points: IntProperty(name="Preview budget", default=100000, min=1000, max=1000000,
-        description="Viewport Gaussian budget only. The final best model is imported at full resolution")
+        description="Limit preview points only. Saved models keep all points")
     engine: EnumProperty(name="Capture renderer", items=[
         ("CYCLES", "Cycles", "Capture the scene using Cycles"),
         ("BLENDER_EEVEE", "EEVEE", "Capture the scene using EEVEE"),
@@ -1546,7 +1548,7 @@ def capture_job(context, capture, *, sequence=False, export_only=False):
            "render_settings": render_settings,
            "capture_camera": capture_settings.camera_for(settings),
            **{name: getattr(settings, name) for name in (
-               "enable_eval", "eval_interval", "max_points", "sh_degree", "preview_seconds",
+               "enable_eval", "keep_best_evaluated", "eval_interval", "max_points", "sh_degree", "preview_seconds",
                "preview_points", "preview_sh_degree", "full_preview", "preview_mode", "resolution", "samples", "engine", "cycles_device",
                "strategy", "mask_mode", "use_depth_loss", "use_normal_loss", "depth_loss_weight",
                "normal_loss_weight", "normal_start_fraction", "normal_end_fraction", "reuse_render_data")},
@@ -2448,7 +2450,7 @@ class LF_OT_color_command(bpy.types.Operator):
 class LF_OT_model_view(bpy.types.Operator):
     bl_idname = "lichtfeld.model_view"
     bl_label = "Change viewed training model"
-    bl_description = "Follow the live model or retain the best evaluated model as training continues; this never changes training or saved checkpoints"
+    bl_description = "Switch models without changing training or saved files"
 
     mode: EnumProperty(items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
 
@@ -2457,10 +2459,20 @@ class LF_OT_model_view(bpy.types.Operator):
         current = ui_runtime.peek(scene)
         if not current or current.reader.external:
             return {"CANCELLED"}
-        if self.mode == "CURRENT" or self.mode == "TOGGLE" and current.status.get("viewer_mode") == "best":
-            current.reader.commands.put("view_current")
-        elif current.status.get("best"):
-            current.reader.commands.put("view_best")
+        show_current = self.mode == "CURRENT" or self.mode == "TOGGLE" and current.status.get("viewer_mode") == "best"
+        if not show_current and not current.status.get("best"):
+            return {"CANCELLED"}
+        reload = False
+        if current.status.get("state") == "completed":
+            result = ui_runtime.linked_result(scene)
+            reload = result is None or (
+                not current.reader.pending and result.get("lichtfeld_artifact") != current.reader.last)
+        if show_current:
+            current.reader.commands.put("import_current" if reload else "view_current")
+        elif current.status.get("state") in workflow.TRAINING_PHASES:
+            current.reader.commands.put("follow_best")
+        else:
+            current.reader.commands.put("import_best" if reload else "view_best")
         return {"FINISHED"}
 
 
@@ -2581,6 +2593,8 @@ def draw_training_controls(setup, settings, wrapped):
             box.prop(settings, "normal_start_fraction")
             box.prop(settings, "normal_end_fraction")
         box.prop(settings, "enable_eval")
+        if settings.enable_eval and not workflow.capture_sequence(settings):
+            box.prop(settings, "keep_best_evaluated")
         box.prop(settings, "eval_interval")
         box.prop(settings, "keep_all_checkpoints")
         box.prop(settings,"mask_mode")

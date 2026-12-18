@@ -13,7 +13,6 @@ import importlib
 import argparse
 import bpy
 import numpy as np
-from mathutils import Vector
 
 root = Path(__file__).resolve().parents[2]
 arguments = sys.argv[sys.argv.index("--") + 1:]
@@ -27,6 +26,7 @@ parser.add_argument("--transparent-scene", action="store_true")
 parser.add_argument("--mask-sidecars", action="store_true")
 parser.add_argument("--roi", action="store_true", help="Train a whole-scene capture with volumetric clipping and masks")
 parser.add_argument("--eval", action="store_true", help="Enable evaluation for this smoke test")
+parser.add_argument("--keep-best", action="store_true", help="Retain the best evaluated model")
 parser.add_argument("--stop-capture", action="store_true")
 parser.add_argument("--resolution", type=int, default=64)
 parser.add_argument("--strategy", default="mrnf", choices=["mrnf","mcmc","igs+"])
@@ -77,6 +77,7 @@ settings.engine = "BLENDER_EEVEE"
 settings.iterations = options.steps
 if options.eval:
     settings.enable_eval = True
+    settings.keep_best_evaluated = options.keep_best
 settings.eval_interval = max(4, options.steps // 4)
 settings.max_points = options.points
 settings.preview_points = 1000
@@ -137,11 +138,16 @@ while time.monotonic() < deadline:
         if not visible or settings.importing:
             time.sleep(0.02)
             continue
-        assert (state["result"]["score"] is not None) == options.eval, state
-        assert state["result"]["kind"] == ("best" if options.eval else "last"), state
+        assert (state["result"]["score"] is not None) == (options.eval and options.keep_best), state
+        if options.eval:
+            assert (job / "output/metrics.csv").is_file()
+        if not options.keep_best:
+            assert len(list((job / "artifacts").glob("*.ply"))) == 1
+        assert state["result"]["iteration"] == options.steps, state
+        best = extension.read_json(job / "best.json")
+        assert best["iteration"] <= options.steps
+        assert (state["result"]["id"] == best["id"]) == (best["iteration"] == options.steps)
         assert (job / "output/project.licht").is_file(), state
-        if not options.eval:
-            assert state["result"]["iteration"] == options.steps, state
         manifest = extension.read_json(job / "dataset/manifest.json")
         captured = extension.read_json(job / "dataset" / manifest.get("transforms_file","transforms.json"))
         runtime = extension.read_json(job / 'runtime.json')
@@ -191,8 +197,20 @@ while time.monotonic() < deadline:
             assert "win32_mapping" in transports, transports
         positions = np.empty(len(result.data.points) * 3, dtype=np.float32)
         result.data.attributes["position"].data.foreach_get("vector", positions)
-        center = result.matrix_world @ Vector(positions.reshape(-1, 3).mean(axis=0))
-        assert (center - source.location).length < 0.5, (center, source.location)
+        # Densification favors the visible hemisphere. Check the known unit surface
+        # in world coordinates instead of assuming uniformly distributed samples.
+        transform = np.asarray(result.matrix_world)
+        world = positions.reshape(-1, 3) @ transform[:3, :3].T + transform[:3, 3]
+        radius = np.linalg.norm(world - np.asarray(source.location), axis=1)
+        assert np.quantile(abs(radius - 1), .75) < .25, np.quantile(radius, [.25, .5, .75])
+        if best["id"] != state["result"]["id"]:
+            for mode, target in (("BEST", best), ("CURRENT", state["result"])):
+                assert bpy.ops.lichtfeld.model_view(mode=mode) == {"FINISHED"}
+                while result["lichtfeld_artifact"] != target["id"] and time.monotonic() < deadline:
+                    extension.poll_jobs()
+                    time.sleep(.02)
+                assert result["lichtfeld_artifact"] == target["id"], settings.detail
+                assert len(result.data.points) == target["count"]
         print("SMOKE_RESULT", len(result.data.points), result["lichtfeld_iteration"], flush=True)
         print("OBSERVED_TRANSPORTS", sorted(transports), flush=True)
         print("MAX_UI_OPERATION_MS", settings.ui_max_ms, flush=True)

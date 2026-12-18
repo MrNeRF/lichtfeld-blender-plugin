@@ -120,6 +120,7 @@ class NativeCompatibility(unittest.TestCase):
         exec(compile(ast.Module(body=[bootstrap, node], type_ignores=[]), 'backend_hook.py', 'exec'), namespace)
         bridge = namespace['TrainingBridge'].__new__(namespace['TrainingBridge'])
         bridge.preview_only = False
+        bridge.job = {}
         bridge.api_checked = False
         bridge.geometry_checked = False
         bridge.geometry_retry_at = 0
@@ -157,7 +158,7 @@ class NativeCompatibility(unittest.TestCase):
             bridge.session.update.assert_called_with(geometry_error='')
             namespace['lf'].session.return_value.request_stop.assert_not_called()
         bridge.root = Path('unused')
-        bridge.best = {'path': 'retained.ply'}
+        bridge.best = {'path': 'retained.ply', 'iteration': 4}
         bridge.writer = Mock()
         bridge.on_end({'iteration': 4, 'terminal_state': 'completed'})
         presentation = bridge.session.finish.call_args.kwargs['result']['presentation']
@@ -258,7 +259,7 @@ class NativeCompatibility(unittest.TestCase):
         for outcome in (None, 'unknown', 'completed', 'stopped', 'failed'):
             bridge, namespace = self.bridge()
             bridge.root = Path('unused')
-            bridge.best = {'path': 'retained.ply'}
+            bridge.best = {'path': 'retained.ply', 'iteration': 4}
             bridge.eval_steps = {4}
             bridge.writer = Mock()
             bridge.on_end({'iteration': 4, 'terminal_state': outcome})
@@ -273,10 +274,28 @@ class NativeCompatibility(unittest.TestCase):
                 self.assertIn('terminal_state', bridge.error)
             bridge.writer.shutdown.assert_called_once_with(wait=True)
 
+    def test_failed_publication_does_not_expose_uncommitted_final(self):
+        bridge, namespace = self.bridge()
+        bridge.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bridge.best = {'path': 'retained.ply', 'iteration': 2}
+        (bridge.root / "retained.ply").write_bytes(b"winner")
+        (bridge.root / "final.ply").write_bytes(b"unpublished")
+        bridge.eval_steps = {2, 4}
+        bridge.writer = Mock()
+        bridge.capture = Mock()
+        namespace["write_splat"] = Mock(return_value={"path": "final.ply", "iteration": 4})
+        namespace["artifact_path"] = core.artifact_path
+        bridge.publish.side_effect = [OSError("Cannot publish runtime"), None]
+        bridge.on_end({"iteration": 4, "terminal_state": "completed"})
+        self.assertFalse((bridge.root / "final.ply").exists())
+        self.assertEqual((bridge.root / "retained.ply").read_bytes(), b"winner")
+        self.assertEqual(bridge.session.finish.call_args.args, ("failed",))
+        self.assertEqual(bridge.session.finish.call_args.kwargs["result"]["path"], "retained.ply")
+
     def test_final_write_failure_still_publishes_retained_best(self):
         bridge, namespace = self.bridge()
         bridge.root = Path('unused')
-        bridge.best = {'path': 'retained.ply'}
+        bridge.best = {'path': 'retained.ply', 'iteration': 4}
         bridge.writer = Mock()
         bridge.finish_writer.side_effect = OSError('Final write failed')
         bridge.on_end({'iteration': 4, 'terminal_state': 'completed'})

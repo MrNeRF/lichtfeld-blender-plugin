@@ -98,13 +98,19 @@ def pointcloud_steps(data, count, name="LichtFeld splat", cloud=None):
             bpy.data.pointclouds.remove(cloud)
 
 
+def linked_result(scene):
+    """Unlinking an object can leave the scene's saved pointer intact."""
+    result = scene.lichtfeld_training.result_object
+    return result if result and scene.objects.get(result.name) == result else None
+
+
 def build(scene, frame, key):
     """Yield after every native bulk operation. Incomplete data is never displayed."""
     expected = scene.get("lichtfeld_expected_job")
     if expected and frame["job"]["id"] != expected:
         return
     if frame.get("geometry_only"):
-        result = scene.lichtfeld_training.result_object
+        result = linked_result(scene)
         if (result is None or result.get("lichtfeld_job_id") != frame["job"]["id"] or
                 result.get("lichtfeld_artifact") != frame["record"]["id"]):
             raise RuntimeError("The displayed snapshot changed; reloading its model automatically")
@@ -129,7 +135,7 @@ def build(scene, frame, key):
         cloud = yield from pointcloud_steps(frame["data"], frame["count"],
                                            "LichtFeld prepared snapshot", cloud)
         job = frame["job"]
-        existing = scene.lichtfeld_training.result_object
+        existing = linked_result(scene)
         if existing and existing.is_property_set("lichtfeld_sequence"):
             existing = None
         previous_result = existing if existing and existing.get("lichtfeld_job_id") != job["id"] else None
@@ -283,8 +289,7 @@ class Binding:
         if settings.result_object and not settings.result_object.is_property_set("lichtfeld_sequence"):
             details.append(f"Shown: step {counter(settings.result_object.get('lichtfeld_iteration', 0)):,}")
             shown = counter(settings.result_object.get("lichtfeld_count", 0))
-            available = counter((best or {}).get("count", 0) if phase in {"completed", "stopped", "failed"}
-                                else status.get("count", 0))
+            available = 0 if phase in {"completed", "stopped", "failed"} else counter(status.get("count", 0))
             details.append(f"{shown:,} / {available:,} Gaussians" if available else f"{shown:,} Gaussians")
             if phase in {"training", "paused"} and not status.get("job", {}).get("full_preview", False):
                 degree = status.get("job", {}).get("preview_sh_degree", 1)

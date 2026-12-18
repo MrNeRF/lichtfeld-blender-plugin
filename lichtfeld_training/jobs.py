@@ -126,7 +126,7 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
         job.update(id=identifier, root=str(root), parent_job=str(previous), resume=str(checkpoint),
                    iterations=iterations, resume_iteration=step)
         best = read_json(previous / "best.json")
-        if best and best.get("score"):
+        if job.get("enable_eval", True) and job.get("keep_best_evaluated", True) and best and best.get("score"):
             source = verify_artifact(previous, best)
             relative = f"artifacts/inherited-{uuid.uuid4().hex}.ply"
             destination = root / relative
