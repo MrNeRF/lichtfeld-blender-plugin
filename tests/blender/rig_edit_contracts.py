@@ -11,13 +11,18 @@ module = 'bl_ext.user_default.lichtfeld_training' if '--installed' in sys.argv e
 bpy.ops.preferences.addon_enable(module=module)
 ext = importlib.import_module(module)
 s=bpy.context.scene.lichtfeld_training
-# Adjacent arrow values must remain distinguishable after Blender formats scene units.
+# Blender adapts the arrow step to the scene units. Check both sides of the
+# displayed distance, including scaled scenes and a switch to kilometres.
 for field in ('rig_radius', 'live_radius', 'rig_grid_distance', 'rig_path_spacing', 'rig_mesh_offset'):
     prop = s.bl_rna.properties[field]
-    for metres in (1.7, 17.0, 170.0):
-        labels = {bpy.utils.units.to_string('METRIC', prop.unit, metres + delta, precision=prop.precision)
-                  for delta in (-.01, 0, .01)}
-        assert len(labels) == 3, (field, metres, labels)
+    for system, scale, radius, step in (
+        ('METRIC', 1, 1.7, .01), ('METRIC', 1, 17, .01), ('METRIC', 1, 170, .01),
+        ('METRIC', 1, 1700, .01), ('METRIC', .01, 1.7, .1),
+        ('IMPERIAL', 1, 1.7, .0254), ('NONE', 1, 1.7, prop.step / 100),
+    ):
+        labels = {bpy.utils.units.to_string(system, prop.unit, (radius + delta) * scale, precision=prop.precision)
+                  for delta in (-step, 0, step)}
+        assert len(labels) == 3, (field, system, scale, radius, labels)
 
 subject=bpy.data.collections.new("Rig subject")
 bpy.context.scene.collection.children.link(subject)
