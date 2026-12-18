@@ -113,11 +113,11 @@ A fresh run on saved images does not restore the old splat. Changing camera pose
 
 ## Preview and saved results
 
-The preview transfers Gaussian data through CPU shared memory; it remains fully navigable. **Current / Best evaluated** chooses what to follow. **Freeze preview** holds the displayed model while training continues; **Pause** pauses training.
+The preview transfers Gaussian data through CPU shared memory; it remains fully navigable. **Current / Best evaluated** chooses what to follow when **Keep best evaluated model** is enabled. **Freeze preview** holds the displayed model while training continues; **Pause** pauses training.
 
 Full-quality previews preserve the active point count and trained SH coefficients when they fit the transport budget. Limited previews expose separate point and SH0–SH3 limits. These limits affect the live view, not checkpoints or the saved best/final model. CPU transfer, Blender updates, and EEVEE settling can reduce the update rate compared with LichtFeld's native renderer.
 
-Use **Trainer colors** for the isolated RGB-compositing view. Ordinary Blender scene shading, lighting, and display transforms can make a splat look different. Completed jobs show the full final model. If an earlier step scored higher, switch between **Final model** and **Best evaluated** in **Preview**.
+Use **Trainer colors** for the isolated RGB-compositing view. Ordinary Blender scene shading, lighting, and display transforms can make a splat look different. Completed jobs show the full final model. If retention is enabled and an earlier step scored higher, switch between **Final model** and **Best evaluated** in **Preview**.
 
 ## Job ownership
 

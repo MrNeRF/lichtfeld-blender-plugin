@@ -809,7 +809,7 @@ def supervise(job_path, *, retry_animation=False):
         verify_artifact(root, result)
         state(outcome, result=result,
               message="Final model" if outcome == "completed" else
-                      "Best evaluated model" if best.get("score") else "Last valid model (not evaluated)")
+                      "Best evaluated model" if best.get("score") else "Last valid model")
     except InterruptedError as error:
         state("stopped", message=str(error))
     except Exception as error:

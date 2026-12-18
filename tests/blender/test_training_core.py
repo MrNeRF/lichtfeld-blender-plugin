@@ -254,6 +254,16 @@ class TrainingCoreTest(unittest.TestCase):
                     data = core.verify_artifact(root, saved).read_bytes().split(b"end_header\n", 1)[1]
                     self.assertEqual(struct.unpack_from("<f", data)[0], expected)
                 bridge.session.pool.close()
+                bridge = module.TrainingBridge({**core.read_json(root / "job.json"), "enable_eval": True,
+                                                "keep_best_evaluated": False})
+                self.assertTrue(bridge.eval_steps)
+                with patch.object(module, "metric_at", side_effect=AssertionError("Retention disabled")):
+                    bridge.on_step({"iteration": 8, "loss": 1, "num_gaussians": 2, "iterations": 8, "is_paused": False})
+                    bridge.on_end({"iteration": 8, "terminal_state": "completed"})
+                last = core.read_json(root / "best.json")
+                self.assertEqual((last["kind"], last["iteration"]), ("last", 8))
+                self.assertIsNone(core.read_json(root / "runtime.json")["final"])
+                bridge.session.pool.close()
                 bridge = module.TrainingBridge({**core.read_json(root / "job.json"), "enable_eval": False})
                 with patch.object(module, "metric_at", side_effect=AssertionError("Evaluation disabled")):
                     bridge.on_end({"iteration": 9, "terminal_state": "completed"})

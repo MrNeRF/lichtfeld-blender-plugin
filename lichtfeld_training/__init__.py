@@ -534,7 +534,9 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     auto_temporal_steps: BoolProperty(name="Automatic temporal steps", default=True,
         description="Use 100 steps per captured frame, with a minimum of 6,000")
     enable_eval: BoolProperty(name="Evaluate model", default=False,
-                              description="Use reserved views to evaluate the model and keep the best-scoring result")
+                              description="Use reserved views to evaluate the model")
+    keep_best_evaluated: BoolProperty(name="Keep best evaluated model", default=False,
+        description="Keep an additional full model if an earlier evaluation scores higher")
     eval_interval: IntProperty(name="Save every", default=training_options.PROFILES['mrnf']['eval_steps'][0], min=1, max=100000,
                                description="Save checkpoints at this step interval and evaluate at the same steps when enabled")
     max_points: IntProperty(name="Gaussian budget", default=training_options.PROFILES['mrnf']['max_cap'], min=1000)
@@ -1546,7 +1548,7 @@ def capture_job(context, capture, *, sequence=False, export_only=False):
            "render_settings": render_settings,
            "capture_camera": capture_settings.camera_for(settings),
            **{name: getattr(settings, name) for name in (
-               "enable_eval", "eval_interval", "max_points", "sh_degree", "preview_seconds",
+               "enable_eval", "keep_best_evaluated", "eval_interval", "max_points", "sh_degree", "preview_seconds",
                "preview_points", "preview_sh_degree", "full_preview", "preview_mode", "resolution", "samples", "engine", "cycles_device",
                "strategy", "mask_mode", "use_depth_loss", "use_normal_loss", "depth_loss_weight",
                "normal_loss_weight", "normal_start_fraction", "normal_end_fraction", "reuse_render_data")},
@@ -2591,6 +2593,8 @@ def draw_training_controls(setup, settings, wrapped):
             box.prop(settings, "normal_start_fraction")
             box.prop(settings, "normal_end_fraction")
         box.prop(settings, "enable_eval")
+        if settings.enable_eval and not workflow.capture_sequence(settings):
+            box.prop(settings, "keep_best_evaluated")
         box.prop(settings, "eval_interval")
         box.prop(settings, "keep_all_checkpoints")
         box.prop(settings,"mask_mode")

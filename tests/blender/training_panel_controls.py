@@ -50,6 +50,12 @@ with patch.object(ext.ui_runtime,'peek',return_value=binding),patch.object(ext.u
         assert bpy.ops.lichtfeld.import_result()=={'FINISHED'}
     assert all(r==records[0] for r in records),records
     assert all(enabled for name,text,enabled in records[0] if name in {'lichtfeld.model_view','lichtfeld.compare_result','lichtfeld.trainer_color_view'})
+    status["job"].update(enable_eval=True, keep_best_evaluated=False)
+    layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
+    assert not any(name=="lichtfeld.model_view" for name,_,_ in layout.records)
+    status["job"]["keep_best_evaluated"]=True
+    layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
+    assert [text for name,text,_ in layout.records if name=="lichtfeld.model_view"] == ["Current", "Best evaluated"]
     binding.reader.external=True;s.attached_session='/external'
     assert not ext.allowed(bpy.context,'pause') and not ext.allowed(bpy.context,'stop')
     s.attached_session='';s.running=False;s.status='Failed';status.update(state='failed',dataset_ready=False)

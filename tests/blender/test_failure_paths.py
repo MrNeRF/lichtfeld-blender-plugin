@@ -298,6 +298,14 @@ class FailurePaths(unittest.TestCase):
                 best = core.read_json(Path(job["root"]) / "best.json")
                 self.assertEqual(best["sha256"], core.read_json(old / "best.json")["sha256"])
                 core.verify_artifact(job["root"], best)
+            value = core.read_json(old / "job.json")
+            value.update(enable_eval=True, keep_best_evaluated=False)
+            core.atomic_json(old / "job.json", value)
+            job, _ = jobs.resume_data(old, 16, backend="TRUSTED_PREFERENCES", jobs_directory=Path(directory)/"jobs")
+            self.assertFalse(job["keep_best_evaluated"])
+            self.assertTrue(core.training_config(job)["optimization"]["enable_eval"])
+            self.assertFalse((Path(job["root"]) / "best.json").exists())
+            self.assertTrue((old / "best.json").exists())
 
     def test_resume_without_trusted_backend_fails_before_creating_a_job(self):
         with tempfile.TemporaryDirectory() as directory:

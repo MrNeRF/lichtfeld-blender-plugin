@@ -349,7 +349,7 @@ class TrainingBridge:
                 self.next_control_check = time.monotonic() + 0.1
             # The stock trainer drains post-step callbacks before its next mutation.
             # Exact iteration matching is essential; never use the last unrelated row.
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.iteration in self.eval_steps else None
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.job.get("keep_best_evaluated", True) and self.iteration in self.eval_steps else None
             if score:
                 self.finish_writer(wait=True)
                 if better({**score, "count": self.count},
@@ -401,13 +401,14 @@ class TrainingBridge:
             if self.preview_only:
                 self.publish("failed" if self.error else "finalizing")
                 return
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.eval_steps else None
+            retain_evaluated = bool(self.eval_steps and self.job.get("keep_best_evaluated", True))
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if retain_evaluated else None
             model = lf.get_scene().training_model()
             if score and better({**score, "count": model.num_points},
                                 {**self.best["score"], "count": self.best["count"]}
                                 if self.best and self.best.get("score") else None):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "best", score))
-            if self.best is None or (not self.eval_steps and terminal != "failed"):
+            if self.best is None or (not retain_evaluated and terminal != "failed"):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "last"))
             elif terminal == "completed" and not self.error and self.best.get("iteration") != self.iteration:
                 # Preserve the evaluation winner independently of the model shown at completion.

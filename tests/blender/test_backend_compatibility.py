@@ -120,6 +120,7 @@ class NativeCompatibility(unittest.TestCase):
         exec(compile(ast.Module(body=[bootstrap, node], type_ignores=[]), 'backend_hook.py', 'exec'), namespace)
         bridge = namespace['TrainingBridge'].__new__(namespace['TrainingBridge'])
         bridge.preview_only = False
+        bridge.job = {}
         bridge.api_checked = False
         bridge.geometry_checked = False
         bridge.geometry_retry_at = 0
