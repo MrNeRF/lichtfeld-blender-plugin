@@ -663,7 +663,7 @@ class PreviewRegressions(unittest.TestCase):
                 until(lambda: not observer.pending)
             try:
                 take(live["id"])
-                observer.commands.put("view_best")
+                observer.commands.put("follow_best")
                 take(best["id"])
                 self.assertEqual(observer.status["viewer_mode"], "best")
                 newer = core.write_splat(root, arrays, 11, "preview")
@@ -680,17 +680,52 @@ class PreviewRegressions(unittest.TestCase):
                 observer.commands.put("view_best")
                 take(winner["id"])
                 final = core.write_splat(root, arrays, 12, "last")
-                core.atomic_json(root / "state.json", {"state": "completed", "result": final})
+                # Queue a live click while the worker is reading the terminal state.
+                read = reader.read_json
+                def queue_click(path, *args, **kwargs):
+                    value = read(path, *args, **kwargs)
+                    if Path(path).name == "state.json" and value.get("state") == "completed":
+                        observer.commands.put("view_best")
+                    return value
+                with patch.object(reader, "read_json", side_effect=queue_click):
+                    core.atomic_json(root / "state.json", {"state": "completed", "result": final})
+                    until(lambda: observer.status.get("state") == "completed")
                 take(final["id"])
                 self.assertEqual(observer.status["viewer_mode"], "current")
-                observer.commands.put("view_best")
-                take(winner["id"])
-                observer.commands.put("view_current")
-                take(final["id"])
                 observer.close()
                 observer.thread.join(5)
                 observer = reader.Observer(root)
                 take(final["id"])
+
+                def repeat(action):
+                    observer.commands.put(action)
+                    until(lambda: observer.commands.empty())
+                    status = observer.status
+                    until(lambda: observer.status is not status)
+                    self.assertIsNone(observer.take())
+                repeat("view_current")
+                repeat("follow_best")  # Last click from the live panel, already replaced in the reader.
+                observer.commands.put("view_best")
+                take(winner["id"])
+                repeat("view_best")
+                observer.commands.put("view_current")
+                take(final["id"])
+                observer.commands.put("import_current")
+                take(final["id"])
+                observer.commands.put("view_best")
+                take(winner["id"])
+                (root / final["path"]).unlink()
+                observer.commands.put("view_current")
+                until(lambda: observer.error)
+                observer.commands.put("view_best")
+                until(lambda: observer.status["viewer_mode"] == "best" and not observer.error)
+                self.assertIsNone(observer.take())
+                observer.close()
+                observer.thread.join(5)
+                observer = reader.Observer(root)
+                until(lambda: observer.error)
+                observer.commands.put("view_best")
+                take(winner["id"])
             finally:
                 observer.close()
                 observer.thread.join(5)

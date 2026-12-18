@@ -2457,10 +2457,20 @@ class LF_OT_model_view(bpy.types.Operator):
         current = ui_runtime.peek(scene)
         if not current or current.reader.external:
             return {"CANCELLED"}
-        if self.mode == "CURRENT" or self.mode == "TOGGLE" and current.status.get("viewer_mode") == "best":
-            current.reader.commands.put("view_current")
-        elif current.status.get("best"):
-            current.reader.commands.put("view_best")
+        show_current = self.mode == "CURRENT" or self.mode == "TOGGLE" and current.status.get("viewer_mode") == "best"
+        if not show_current and not current.status.get("best"):
+            return {"CANCELLED"}
+        reload = False
+        if current.status.get("state") == "completed":
+            result = ui_runtime.linked_result(scene)
+            reload = result is None or (
+                not current.reader.pending and result.get("lichtfeld_artifact") != current.reader.last)
+        if show_current:
+            current.reader.commands.put("import_current" if reload else "view_current")
+        elif current.status.get("state") in workflow.TRAINING_PHASES:
+            current.reader.commands.put("follow_best")
+        else:
+            current.reader.commands.put("import_best" if reload else "view_best")
         return {"FINISHED"}
 
 

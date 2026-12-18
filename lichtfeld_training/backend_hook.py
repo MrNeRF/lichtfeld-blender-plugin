@@ -170,10 +170,13 @@ class TrainingBridge:
         atomic_json(self.root / "best.json", record)
         self.best = record
         if previous and previous["path"] != record["path"]:
-            try:
-                artifact_path(self.root, previous["path"]).unlink(missing_ok=True)
-            except OSError:
-                pass  # A consumer may still hold the previous best on Windows.
+            self.discard_artifact(previous)
+
+    def discard_artifact(self, record):
+        try:
+            artifact_path(self.root, record["path"]).unlink(missing_ok=True)
+        except OSError:
+            pass  # A consumer may still hold the file on Windows.
 
     def write_candidate(self, arrays, iteration, kind, score=None, temporal=None):
         if kind == "preview":
@@ -406,12 +409,15 @@ class TrainingBridge:
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "best", score))
             if self.best is None or (not self.eval_steps and terminal != "failed"):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "last"))
-            elif terminal == "completed" and not self.error and self.best["iteration"] != self.iteration:
+            elif terminal == "completed" and not self.error and self.best.get("iteration") != self.iteration:
                 # Preserve the evaluation winner independently of the model shown at completion.
                 final = write_splat(self.root, self.capture(), self.iteration, "last", score)
             self.publish("failed" if self.error else "finalizing", final=final)
         except Exception as error:
             self.error = self.error or str(error)
+            if final:
+                # The separate final PLY was never published. Keep the retained winner intact.
+                self.discard_artifact(final)
             self.publish("failed")
         finally:
             self.writer.shutdown(wait=True)
@@ -419,7 +425,7 @@ class TrainingBridge:
             # artifacts are full fidelity and no longer rotated by cleanup.
             presentation = {"schema": 1, **{key: value for key, value in (self.view_geometry or {}).items()
                                            if key != "cameras"}}
-            saved = final or self.best
+            saved = self.best if self.error else final or self.best
             result = {**saved, "root": str(self.root.absolute()), "presentation": presentation} if saved else None
             self.session.finish("failed" if self.error else terminal, error=self.error, result=result)
 

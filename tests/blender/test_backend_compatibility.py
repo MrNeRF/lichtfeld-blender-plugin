@@ -273,6 +273,24 @@ class NativeCompatibility(unittest.TestCase):
                 self.assertIn('terminal_state', bridge.error)
             bridge.writer.shutdown.assert_called_once_with(wait=True)
 
+    def test_failed_publication_does_not_expose_uncommitted_final(self):
+        bridge, namespace = self.bridge()
+        bridge.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bridge.best = {'path': 'retained.ply', 'iteration': 2}
+        (bridge.root / "retained.ply").write_bytes(b"winner")
+        (bridge.root / "final.ply").write_bytes(b"unpublished")
+        bridge.eval_steps = {2, 4}
+        bridge.writer = Mock()
+        bridge.capture = Mock()
+        namespace["write_splat"] = Mock(return_value={"path": "final.ply", "iteration": 4})
+        namespace["artifact_path"] = core.artifact_path
+        bridge.publish.side_effect = [OSError("Cannot publish runtime"), None]
+        bridge.on_end({"iteration": 4, "terminal_state": "completed"})
+        self.assertFalse((bridge.root / "final.ply").exists())
+        self.assertEqual((bridge.root / "retained.ply").read_bytes(), b"winner")
+        self.assertEqual(bridge.session.finish.call_args.args, ("failed",))
+        self.assertEqual(bridge.session.finish.call_args.kwargs["result"]["path"], "retained.ply")
+
     def test_final_write_failure_still_publishes_retained_best(self):
         bridge, namespace = self.bridge()
         bridge.root = Path('unused')

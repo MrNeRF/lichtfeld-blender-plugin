@@ -69,6 +69,16 @@ with patch.object(ext.ui_runtime,'peek',return_value=binding),patch.object(ext.u
     assert all(text in labels for text in ('Job needs attention','Training failure',
         'Preview update needs attention','Preview failure','Monitoring needs attention','Monitoring failure'))
     assert '640 × 480 px' in labels and 'Training budget: 100 steps' in labels
+    status["best"] = {"iteration": 80, "id": "early", "score": {"psnr": 26}}
+    status["result"] = {"iteration": 100, "id": "last"}
+    layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
+    assert [text for name,text,_ in layout.records if name=="lichtfeld.model_view"] == ["Final model", "Best evaluated"]
+    assert not any(name=="lichtfeld.import_result" for name,_,_ in layout.records)
+    status["best"] = status["result"]
+    layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
+    assert not any(name=="lichtfeld.model_view" for name,_,_ in layout.records)
+    assert ("lichtfeld.import_result", "Import saved model", True) in layout.records
+    del status["result"]
     del status['iteration']
     layout=Layout();ext.draw_training(SimpleNamespace(layout=layout),context)
     assert not any(name=='label' and text.startswith('Reached step') for name,text,enabled in layout.records)

@@ -121,13 +121,17 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         header, preview = layout.panel("lichtfeld_job_preview", default_closed=False)
         header.label(text="Preview")
         if preview is not None:
-            preview.label(text=(f"Shown: step {int(result.get('lichtfeld_iteration', 0)):,} · {int(result.get('lichtfeld_count', 0)):,} points"
-                                if result else "No preview was produced" if phase in workflow.TERMINAL else "Waiting for the first preview…"))
+            if result:
+                preview.label(text=translate("Shown: step {step} · {count} points",
+                                             step=f"{int(result.get('lichtfeld_iteration', 0)):,}",
+                                             count=f"{int(result.get('lichtfeld_count', 0)):,}"), translate=False)
+            else:
+                preview.label(text="No preview was produced" if phase in workflow.TERMINAL else "Waiting for the first preview…")
             quality = "No saved model is available" if phase in workflow.TERMINAL else "Preview updates automatically"
             if result:
                 kind = result.get('lichtfeld_kind', 'preview')
                 if status.get("preview_fallback") and kind == "preview":
-                    quality = f"Auto limited · {int(result.get('lichtfeld_count', 0)):,} points"
+                    quality = translate("Automatically limited")
                 else:
                     if (final and result.get("lichtfeld_artifact") == final.get("id")
                             and final.get("iteration") == status.get("iteration")):
@@ -135,11 +139,11 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                     elif kind == "best":
                         quality = translate("Best evaluated")
                     elif kind != "preview":
-                        quality = "Saved model"
+                        quality = translate("Saved model")
                     elif external:
-                        quality = "Shared preview"
+                        quality = translate("Shared preview")
                     else:
-                        quality = "Full preview" if job_settings.get("full_preview", settings.full_preview) else "Limited preview"
+                        quality = translate("Full preview" if job_settings.get("full_preview", settings.full_preview) else "Limited preview")
                 quality += f" · SH {int(result.get('lichtfeld_sh_degree', 0))}"
             elif status.get("preview_fallback"):
                 quality = "Preview size limited automatically"
@@ -259,7 +263,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             if not color_view:
                 details.operator("lichtfeld.capture_lighting", text="Use capture lighting", icon="LIGHT")
         if flags["import"] and not color_view and not compare_saved:
-            details.operator("lichtfeld.import_result", text="Load best saved model" if evaluation else "Load saved model", icon="IMPORT")
+            details.operator("lichtfeld.import_result", text="Import saved model" if final else
+                             "Load best saved model" if evaluation else "Load saved model", icon="IMPORT")
         if not external and not color_view:
             details.operator("lichtfeld.open_job", text="Open job folder", icon="FILE_FOLDER")
             if not settings.running:
