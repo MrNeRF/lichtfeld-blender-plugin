@@ -22,6 +22,10 @@ catalog = json.loads((root / module / "ui_translations.json").read_text(encoding
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
 job_messages = (
+    "Limit preview points only. Saved models keep all points",
+    "Switch models without changing training or saved files",
+    "Final model",
+    "Best evaluated",
     "Checking the saved job…",
     "Retry job connection",
     "Try to reconnect to the saved job without starting another trainer",

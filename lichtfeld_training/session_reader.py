@@ -268,6 +268,10 @@ class Observer:
                         directory = runtime.get("session_directory")
                         phase = state.get("state", "preparing")
                         terminal = phase in LOCAL_TERMINAL
+                        if phase == "completed" and self.status.get("state") != "completed":
+                            # A live Best selection must not pin an earlier step after completion.
+                            self.follow_best = self.force_best = False
+                            self.retry_at = 0
                         preview_finished = job.get("temporal_training") and (
                             phase == "converting animation" or terminal or runtime.get("terminal_state") in LOCAL_TERMINAL)
                         if preview_finished:
@@ -304,6 +308,8 @@ class Observer:
                                 self.follow_best = True
                                 self.next_frame_at = 0
                             elif action == "view_current":
+                                if terminal:
+                                    self.last = None  # Allow reloading a deleted result.
                                 self.follow_best = False
                                 self.next_frame_at = 0
                                 self.force_best = False

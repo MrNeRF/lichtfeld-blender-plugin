@@ -804,10 +804,12 @@ def supervise(job_path, *, retry_animation=False):
                                f"LichtFeld exited with code {child.returncode}. See training.log.")
         if runtime.get("state") != "finalizing" or not best:
             raise RuntimeError("Training ended without a verified bridge result. Check training.log.")
-        verify_artifact(root, best)
         outcome = verified_training_outcome(runtime)
-        state(outcome, result=best,
-              message="Best evaluated model" if best.get("score") else "Last valid model (not evaluated)")
+        result = (runtime.get("final") or best) if outcome == "completed" else best
+        verify_artifact(root, result)
+        state(outcome, result=result,
+              message="Final model" if outcome == "completed" else
+                      "Best evaluated model" if best.get("score") else "Last valid model (not evaluated)")
     except InterruptedError as error:
         state("stopped", message=str(error))
     except Exception as error:

@@ -157,7 +157,7 @@ class NativeCompatibility(unittest.TestCase):
             bridge.session.update.assert_called_with(geometry_error='')
             namespace['lf'].session.return_value.request_stop.assert_not_called()
         bridge.root = Path('unused')
-        bridge.best = {'path': 'retained.ply'}
+        bridge.best = {'path': 'retained.ply', 'iteration': 4}
         bridge.writer = Mock()
         bridge.on_end({'iteration': 4, 'terminal_state': 'completed'})
         presentation = bridge.session.finish.call_args.kwargs['result']['presentation']
@@ -258,7 +258,7 @@ class NativeCompatibility(unittest.TestCase):
         for outcome in (None, 'unknown', 'completed', 'stopped', 'failed'):
             bridge, namespace = self.bridge()
             bridge.root = Path('unused')
-            bridge.best = {'path': 'retained.ply'}
+            bridge.best = {'path': 'retained.ply', 'iteration': 4}
             bridge.eval_steps = {4}
             bridge.writer = Mock()
             bridge.on_end({'iteration': 4, 'terminal_state': outcome})
@@ -276,7 +276,7 @@ class NativeCompatibility(unittest.TestCase):
     def test_final_write_failure_still_publishes_retained_best(self):
         bridge, namespace = self.bridge()
         bridge.root = Path('unused')
-        bridge.best = {'path': 'retained.ply'}
+        bridge.best = {'path': 'retained.ply', 'iteration': 4}
         bridge.writer = Mock()
         bridge.finish_writer.side_effect = OSError('Final write failed')
         bridge.on_end({'iteration': 4, 'terminal_state': 'completed'})

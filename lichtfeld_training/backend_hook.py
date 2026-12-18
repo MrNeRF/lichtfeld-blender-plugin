@@ -108,7 +108,7 @@ class TrainingBridge:
         self.hooks.on_training_end(self.on_end)
         self.publish("training")
 
-    def publish(self, state="training"):
+    def publish(self, state="training", *, final=None):
         # Only finish() publishes a terminal session, together with its saved
         # result. An observer must not retire before finalization can retain it.
         self.session.update(state="stopping" if state == "failed" else state,
@@ -120,7 +120,7 @@ class TrainingBridge:
             "job_id": self.job["id"], "control_protocol": 1, "state": state, "iteration": self.iteration,
             "iterations": self.job["iterations"], "loss": self.loss, "count": self.count,
             "supervision": self.supervision, **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
-            "best": self.best, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
+            "best": self.best, "final": final, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
             "preview_fallback": self.preview_fallback, "preview_note": self.preview_note,
             "command_id": self.command_id, "command_error": self.command_error, "previews_enabled": self.previews_enabled,
             "preview_seconds": self.interval, "capture_ms": self.capture_ms, "updated": time.time(),
@@ -384,6 +384,7 @@ class TrainingBridge:
                 lf.session().request_stop()
 
     def on_end(self, hook):
+        final = None
         try:
             terminal = hook.get("terminal_state")
             if terminal not in {'completed', 'stopped', 'failed'}:
@@ -405,7 +406,10 @@ class TrainingBridge:
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "best", score))
             if self.best is None or (not self.eval_steps and terminal != "failed"):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "last"))
-            self.publish("failed" if self.error else "finalizing")
+            elif terminal == "completed" and not self.error and self.best["iteration"] != self.iteration:
+                # Preserve the evaluation winner independently of the model shown at completion.
+                final = write_splat(self.root, self.capture(), self.iteration, "last", score)
+            self.publish("failed" if self.error else "finalizing", final=final)
         except Exception as error:
             self.error = self.error or str(error)
             self.publish("failed")
@@ -415,7 +419,8 @@ class TrainingBridge:
             # artifacts are full fidelity and no longer rotated by cleanup.
             presentation = {"schema": 1, **{key: value for key, value in (self.view_geometry or {}).items()
                                            if key != "cameras"}}
-            result = {**self.best, "root": str(self.root.absolute()), "presentation": presentation} if self.best else None
+            saved = final or self.best
+            result = {**saved, "root": str(self.root.absolute()), "presentation": presentation} if saved else None
             self.session.finish("failed" if self.error else terminal, error=self.error, result=result)
 
 

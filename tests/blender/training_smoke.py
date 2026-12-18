@@ -13,7 +13,6 @@ import importlib
 import argparse
 import bpy
 import numpy as np
-from mathutils import Vector
 
 root = Path(__file__).resolve().parents[2]
 arguments = sys.argv[sys.argv.index("--") + 1:]
@@ -138,10 +137,11 @@ while time.monotonic() < deadline:
             time.sleep(0.02)
             continue
         assert (state["result"]["score"] is not None) == options.eval, state
-        assert state["result"]["kind"] == ("best" if options.eval else "last"), state
+        assert state["result"]["iteration"] == options.steps, state
+        best = extension.read_json(job / "best.json")
+        assert best["iteration"] <= options.steps
+        assert (state["result"]["id"] == best["id"]) == (best["iteration"] == options.steps)
         assert (job / "output/project.licht").is_file(), state
-        if not options.eval:
-            assert state["result"]["iteration"] == options.steps, state
         manifest = extension.read_json(job / "dataset/manifest.json")
         captured = extension.read_json(job / "dataset" / manifest.get("transforms_file","transforms.json"))
         runtime = extension.read_json(job / 'runtime.json')
@@ -191,8 +191,20 @@ while time.monotonic() < deadline:
             assert "win32_mapping" in transports, transports
         positions = np.empty(len(result.data.points) * 3, dtype=np.float32)
         result.data.attributes["position"].data.foreach_get("vector", positions)
-        center = result.matrix_world @ Vector(positions.reshape(-1, 3).mean(axis=0))
-        assert (center - source.location).length < 0.5, (center, source.location)
+        # Densification favors the visible hemisphere. Check the known unit surface
+        # in world coordinates instead of assuming uniformly distributed samples.
+        transform = np.asarray(result.matrix_world)
+        world = positions.reshape(-1, 3) @ transform[:3, :3].T + transform[:3, 3]
+        radius = np.linalg.norm(world - np.asarray(source.location), axis=1)
+        assert np.quantile(abs(radius - 1), .75) < .25, np.quantile(radius, [.25, .5, .75])
+        if best["id"] != state["result"]["id"]:
+            for mode, target in (("BEST", best), ("CURRENT", state["result"])):
+                assert bpy.ops.lichtfeld.model_view(mode=mode) == {"FINISHED"}
+                while result["lichtfeld_artifact"] != target["id"] and time.monotonic() < deadline:
+                    extension.poll_jobs()
+                    time.sleep(.02)
+                assert result["lichtfeld_artifact"] == target["id"], settings.detail
+                assert len(result.data.points) == target["count"]
         print("SMOKE_RESULT", len(result.data.points), result["lichtfeld_iteration"], flush=True)
         print("OBSERVED_TRANSPORTS", sorted(transports), flush=True)
         print("MAX_UI_OPERATION_MS", settings.ui_max_ms, flush=True)

@@ -283,8 +283,7 @@ class Binding:
         if settings.result_object and not settings.result_object.is_property_set("lichtfeld_sequence"):
             details.append(f"Shown: step {counter(settings.result_object.get('lichtfeld_iteration', 0)):,}")
             shown = counter(settings.result_object.get("lichtfeld_count", 0))
-            available = counter((best or {}).get("count", 0) if phase in {"completed", "stopped", "failed"}
-                                else status.get("count", 0))
+            available = 0 if phase in {"completed", "stopped", "failed"} else counter(status.get("count", 0))
             details.append(f"{shown:,} / {available:,} Gaussians" if available else f"{shown:,} Gaussians")
             if phase in {"training", "paused"} and not status.get("job", {}).get("full_preview", False):
                 degree = status.get("job", {}).get("preview_sh_degree", 1)

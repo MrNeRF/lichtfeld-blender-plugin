@@ -238,6 +238,22 @@ class TrainingCoreTest(unittest.TestCase):
                 bridge.session.finish()
                 bridge.session.pool.close()
                 bridge = None
+                # A worse final score must not rewind the default display or overwrite the winner.
+                winner = core.read_json(root / "best.json")
+                self.assertIsNone(core.read_json(root / "runtime.json")["final"])
+                bridge = module.TrainingBridge({**core.read_json(root / "job.json"), "iterations": 12})
+                model.means_raw.array[:] = 12
+                metrics.write_text("iteration,psnr,ssim\n12,29,0.8\n")
+                bridge.on_end({"iteration": 12, "terminal_state": "completed"})
+                final = core.read_json(root / "runtime.json")["final"]
+                self.assertEqual((final["kind"], final["iteration"]), ("last", 12))
+                status = validate_session(core.read_json(bridge.session.root / "session.json"))
+                self.assertEqual(status["result"]["sha256"], final["sha256"])
+                self.assertEqual(core.read_json(root / "best.json"), winner)
+                for saved, expected in ((winner, 8), (final, 12)):
+                    data = core.verify_artifact(root, saved).read_bytes().split(b"end_header\n", 1)[1]
+                    self.assertEqual(struct.unpack_from("<f", data)[0], expected)
+                bridge.session.pool.close()
                 bridge = module.TrainingBridge({**core.read_json(root / "job.json"), "enable_eval": False})
                 with patch.object(module, "metric_at", side_effect=AssertionError("Evaluation disabled")):
                     bridge.on_end({"iteration": 9, "terminal_state": "completed"})

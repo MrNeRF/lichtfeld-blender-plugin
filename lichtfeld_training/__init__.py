@@ -556,7 +556,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     preview_sh_degree: IntProperty(name="Preview SH limit", default=1, min=0, max=3,
         description="Maximum SH degree in limited previews. SH 0 keeps base color only. Training, checkpoints and saved results keep their configured SH degree")
     preview_points: IntProperty(name="Preview budget", default=100000, min=1000, max=1000000,
-        description="Viewport Gaussian budget only. The final best model is imported at full resolution")
+        description="Limit preview points only. Saved models keep all points")
     engine: EnumProperty(name="Capture renderer", items=[
         ("CYCLES", "Cycles", "Capture the scene using Cycles"),
         ("BLENDER_EEVEE", "EEVEE", "Capture the scene using EEVEE"),
@@ -2448,7 +2448,7 @@ class LF_OT_color_command(bpy.types.Operator):
 class LF_OT_model_view(bpy.types.Operator):
     bl_idname = "lichtfeld.model_view"
     bl_label = "Change viewed training model"
-    bl_description = "Follow the live model or retain the best evaluated model as training continues; this never changes training or saved checkpoints"
+    bl_description = "Switch models without changing training or saved files"
 
     mode: EnumProperty(items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
 
