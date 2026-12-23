@@ -472,7 +472,7 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
     if unexpected:
         raise ValueError("Capture and execution settings cannot override a reused dataset")
     original, previous, dataset, manifest = captured_dataset(directory, options)
-    job = {**original, **options}
+    job = {**original, **options, "keep_best_evaluated": False}
     errors = validate(job.get("strategy", "mrnf"), job.get("optimizer", {}))
     schedule = job.get("optimizer_schedule", {})
     if schedule.get("refine_start", 0) >= schedule.get("refine_end", .95):

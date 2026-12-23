@@ -23,9 +23,7 @@ mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
 job_messages = (
     "Evaluate model",
-    "Keep best evaluated model",
     "Use reserved views to evaluate the model",
-    "Keep an additional full model if an earlier evaluation scores higher",
     "Automatically limited",
     "Saved model",
     "Full preview",
