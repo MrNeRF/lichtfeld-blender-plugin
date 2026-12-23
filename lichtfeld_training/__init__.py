@@ -302,6 +302,11 @@ def mark_jitter_controls_used(settings, _context):
     settings['lichtfeld_jitter_controls_used'] = True
 
 
+# Blender uses significant digits for lengths (six distinguish 1700.01 m)
+# and fixed decimals without units. Keep the same RNA field in both cases.
+_RIG_LENGTH_PRECISION = 6
+
+
 class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_reference: PointerProperty(type=LichtFeldRigReference, description='Independent subject used for camera placement; never restricts captured content')
     mode: EnumProperty(name="Workflow", items=[("NEW", "New", "Prepare a dataset or start a new training job"),
@@ -375,6 +380,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_auto_fit: BoolProperty(name="Automatic framing", default=True,
         description="Fit the rig reference at the chosen lens and output aspect; disable to choose an exact distance from the center")
     rig_radius: FloatProperty(name="Camera radius", default=3, min=.01, max=1000000, subtype="DISTANCE", unit="LENGTH",
+        precision=_RIG_LENGTH_PRECISION,
         description="Exact distance from the rig reference center; apply to update camera positions")
     rig_distance: FloatProperty(name="Minimum distance factor", default=1.0, min=1.0, max=100,
         description="Set a minimum distance in multiples of the reference bounding radius. Leave at 1 for automatic framing alone, or increase it to give the cameras more room")
@@ -397,7 +403,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="Maximum angular deviation, including roll. Panoramic views rotate together around their station. Review coverage after applying")
     rig_variation_seed: IntProperty(name="Seed", default=0, min=0,
         description="Reproduce the same variation patterns by generated camera index; changing names or redrawing does not change the pattern")
-    live_radius: FloatProperty(name="Distance from center", min=.01, max=1000000,
+    live_radius: FloatProperty(name="Distance from center", min=.01, max=1000000, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', options=set(), get=rig_edit.live_radius_get,
         set=rig_edit.live_radius_set, description="Move generated cameras radially now; drag to adjust, Escape cancels the gesture")
     live_phase: FloatProperty(name="Orbit rotation", subtype='ANGLE', options=set(),
@@ -424,7 +430,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ('COUNT', 'Count', 'Choose evenly spaced camera positions; Panorama stations adds several views at each position'),
         ('SPACING', 'Maximum spacing', 'Choose the largest interval along the evaluated curve in world units; endpoints are included on open paths'),
         ('POINTS', 'Station points', 'Use each Poly control point as a station')])
-    rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001,
+    rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', description="Even intervals no larger than this distance along the curve; requires 4–1,000 positions")
     rig_station_shape: EnumProperty(name="Coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
         ('BAND', 'Horizontal band', 'Views at one elevation'),
@@ -452,10 +458,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000,
                                description="Number of parallel passes across the width of the guide")
     rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
-                                    subtype="DISTANCE", unit="LENGTH",
+                                    subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION,
                                     description="Distance from the guide along its normal, in world units")
     rig_mesh_orientation: EnumProperty(name="Look", items=[("INWARD", "Inward", "Look opposite the outward face normals"), ("OUTWARD", "Outward", "Look along the face normals"), ("TARGET", "Look at target", "Use the aim target controls")])
-    rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000, subtype="DISTANCE", unit="LENGTH")
+    rig_mesh_offset: FloatProperty(name="Surface offset", default=.05, min=-100000, max=100000,
+        subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION)
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
     seed_points: IntProperty(name="Initial point budget", default=training_options.PROFILES['mrnf']['init_num_pts'], min=1000, max=250000)
     rig_orientation: EnumProperty(name="Orientation", items=[
@@ -2726,6 +2733,17 @@ def draw_rig_actions(layout, settings, pending, *, edit=False):
 def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     box.use_property_split = True
     box.use_property_decorate = False
+
+    def rig_field(name, label, layout=None):
+        layout = box if layout is None else layout
+        if context.region.width < 240 * context.preferences.system.ui_scale:
+            column = layout.column(align=True)
+            column.use_property_split = False
+            column.label(text=label)
+            column.prop(settings, name, text='')
+        else:
+            layout.prop(settings, name, text=label)
+
     rig = settings.camera_collection
     managed = rig and rig.get('lichtfeld_generated')
     controller = rig_edit.live_root(settings)
@@ -2734,7 +2752,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.label(text='Finish interrupted rig edit' if finishing else 'Live rig · changes are immediate', icon='ORIENTATION_GIMBAL')
         controls = box.column()
         controls.enabled = not finishing
-        controls.prop(settings, 'live_radius', text='Outer radius' if controller.get('distance_layers', 1) > 1 else 'Distance')
+        rig_field('live_radius', 'Outer radius' if controller.get('distance_layers', 1) > 1 else 'Distance', controls)
         controls.prop(settings, 'live_phase')
         target = settings.rig_aim
         follow = target.constraints.get(rig_edit.FOLLOW) if target else None
@@ -2808,17 +2826,6 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')
-    narrow = context.region.width < 240 * context.preferences.system.ui_scale
-
-    def rig_field(name, label):
-        if narrow:
-            column = box.column(align=True)
-            column.use_property_split = False
-            column.label(text=label)
-            column.prop(settings, name, text='')
-        else:
-            box.prop(settings, name, text=label)
-
     box.prop(settings, 'rig_mode', text='Shape')
     if settings.rig_mode in rig_edit.RADIAL_MODES:
         box.prop(settings, 'rig_radial_orientation')
@@ -2839,16 +2846,14 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
         box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
-        box.prop(settings, 'rig_path_spacing', text='Spacing')
+        rig_field('rig_path_spacing', 'Spacing')
     if settings.rig_mode not in {'PATH', 'MESH'}:
         layered = rig_edit.supports_distance_layers(settings) and settings.rig_distance_layers > 1
         box.prop(settings, 'rig_auto_fit', text='Auto fit')
         if settings.rig_auto_fit:
             box.prop(settings, 'rig_distance', text='Min. factor')
-        elif layered:
-            rig_field('rig_radius', 'Outer radius')
         else:
-            box.prop(settings, 'rig_radius', text='Distance')
+            rig_field('rig_radius', 'Outer radius' if layered else 'Distance')
         if rig_edit.supports_distance_layers(settings):
             rig_field('rig_distance_layers', 'Distance layers')
         if layered:
@@ -2877,12 +2882,12 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
                 units = context.scene.unit_settings
                 distance = bpy.utils.units.to_string(units.system, 'LENGTH', radius * (units.scale_length if units.system != 'NONE' else 1),
-                                                     precision=4)
+                                                     precision=_RIG_LENGTH_PRECISION)
                 inner_ratio = rig.get('lichtfeld_inner_ratio')
                 if isinstance(inner_ratio, (int, float)) and 0 < inner_ratio < 1:
                     inner = bpy.utils.units.to_string(
                         units.system, 'LENGTH', radius * inner_ratio * (units.scale_length if units.system != 'NONE' else 1),
-                        precision=4)
+                        precision=_RIG_LENGTH_PRECISION)
                     box.label(text=f'Last outer / inner: {distance.rstrip()} / {inner.rstrip()}')
                     if radius * inner_ratio < rig.get('lichtfeld_reference_radius', 0):
                         wrapped(box, 'Inner cameras may enter the subject bounds.')
@@ -2918,7 +2923,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                 box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
         else:
             box.prop(settings, 'rig_mesh_orientation')
-            box.prop(settings, 'rig_mesh_offset')
+            rig_field('rig_mesh_offset', 'Surface offset')
     if rig_edit.panorama_stations(settings):
         if settings.rig_mode == 'PATH':
             box.prop(settings, 'rig_station_frame')
