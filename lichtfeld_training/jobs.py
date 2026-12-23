@@ -126,7 +126,7 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
         job.update(id=identifier, root=str(root), parent_job=str(previous), resume=str(checkpoint),
                    iterations=iterations, resume_iteration=step)
         best = read_json(previous / "best.json")
-        if best and best.get("score"):
+        if job.get("enable_eval", True) and job.get("keep_best_evaluated", True) and best and best.get("score"):
             source = verify_artifact(previous, best)
             relative = f"artifacts/inherited-{uuid.uuid4().hex}.ply"
             destination = root / relative
@@ -472,7 +472,7 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
     if unexpected:
         raise ValueError("Capture and execution settings cannot override a reused dataset")
     original, previous, dataset, manifest = captured_dataset(directory, options)
-    job = {**original, **options}
+    job = {**original, **options, "keep_best_evaluated": False}
     errors = validate(job.get("strategy", "mrnf"), job.get("optimizer", {}))
     schedule = job.get("optimizer_schedule", {})
     if schedule.get("refine_start", 0) >= schedule.get("refine_end", .95):

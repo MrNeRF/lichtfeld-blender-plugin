@@ -159,6 +159,7 @@ class Observer:
         controller = None
         cached_metadata = {}
         cached_stamps = {}
+        failed_generation = None
 
         def metadata(name, changed_only=False, max_bytes=None):
             stamp = None
@@ -204,11 +205,13 @@ class Observer:
                         if error:
                             if frame.get("geometry_only"):
                                 self.last = None  # Restore a missing/replaced display from the immutable payload.
+                            failed_generation = generation
                             self.error = str(error)
                             self.status_error = False
                             self.failures += 1
                             self.retry_at = time.monotonic() + min(30, 2 ** min(self.failures, 5))
                         else:
+                            failed_generation = None
                             self.last = generation
                             self.last_geometry_ref = frame["geometry_ref"]
                             self.last_count = frame["count"]
@@ -299,11 +302,16 @@ class Observer:
                             self.command_error = ""
                         while not self.commands.empty():
                             action = self.commands.get_nowait()
-                            if action in {"import_best", "view_best"}:
-                                self.force_best = True
+                            # The UI can still show the live controls for one tick after completion.
+                            if action == "follow_best" and phase == "completed":
+                                continue
+                            if action in {"import_best", "view_best", "follow_best"}:
+                                self.force_best = action == "import_best" or not terminal
                                 self.follow_best = True
                                 self.next_frame_at = 0
-                            elif action == "view_current":
+                            elif action in {"view_current", "import_current"}:
+                                if action == "import_current":
+                                    self.last = None  # Allow reloading a deleted result.
                                 self.follow_best = False
                                 self.next_frame_at = 0
                                 self.force_best = False
@@ -366,6 +374,9 @@ class Observer:
                             # Optional diagnostics must not interrupt training status,
                             # controls or model updates when a file is damaged.
                             snapshot['capture_render'] = {}
+                        # Drain clicks from the live panel before selecting the completed result.
+                        if phase == "completed" and state.get("result") and self.status.get("state") != "completed":
+                            self.follow_best = self.force_best = False
                         snapshot["viewer_mode"] = "best" if self.follow_best else "current"
                         snapshot["checkpoint_available"] = (self.root / "output/project.licht").is_file()
                         try:
@@ -394,7 +405,12 @@ class Observer:
                             self.geometry_error = str(error)
                             self.geometry_retry_at = time.monotonic() + 2
                     self.status["geometry_error"] = self.geometry_error or self.status.get("geometry_error", "")
-                    if self.status_error:
+                    # A failed load must not delay a different saved model, even
+                    # when the old failure arrived via a late UI acknowledgement.
+                    if self.status_error or (failed_generation and record and
+                                             self.status.get("state") in TERMINAL and
+                                             record.get("id") != failed_generation):
+                        failed_generation = None
                         self.error = ""
                         self.status_error = False
                         self.failures = 0
@@ -433,10 +449,12 @@ class Observer:
                         self.force_best = False
                 except FileNotFoundError:
                     if record and record.get("path"):
+                        failed_generation = record.get("id")
                         self.error = "The saved result is no longer available. Check its training folder."
                         self.retry_at = time.monotonic() + 2
                     # A live shared generation can expire before it is opened.
                 except Exception as error:
+                    failed_generation = record.get("id") if record and not reading_status else None
                     self.status_error = reading_status
                     self.error = str(error)
                     self.failures += 1

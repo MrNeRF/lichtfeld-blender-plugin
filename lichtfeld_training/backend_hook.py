@@ -108,7 +108,7 @@ class TrainingBridge:
         self.hooks.on_training_end(self.on_end)
         self.publish("training")
 
-    def publish(self, state="training"):
+    def publish(self, state="training", *, final=None):
         # Only finish() publishes a terminal session, together with its saved
         # result. An observer must not retire before finalization can retain it.
         self.session.update(state="stopping" if state == "failed" else state,
@@ -120,7 +120,7 @@ class TrainingBridge:
             "job_id": self.job["id"], "control_protocol": 1, "state": state, "iteration": self.iteration,
             "iterations": self.job["iterations"], "loss": self.loss, "count": self.count,
             "supervision": self.supervision, **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
-            "best": self.best, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
+            "best": self.best, "final": final, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
             "preview_fallback": self.preview_fallback, "preview_note": self.preview_note,
             "command_id": self.command_id, "command_error": self.command_error, "previews_enabled": self.previews_enabled,
             "preview_seconds": self.interval, "capture_ms": self.capture_ms, "updated": time.time(),
@@ -170,10 +170,13 @@ class TrainingBridge:
         atomic_json(self.root / "best.json", record)
         self.best = record
         if previous and previous["path"] != record["path"]:
-            try:
-                artifact_path(self.root, previous["path"]).unlink(missing_ok=True)
-            except OSError:
-                pass  # A consumer may still hold the previous best on Windows.
+            self.discard_artifact(previous)
+
+    def discard_artifact(self, record):
+        try:
+            artifact_path(self.root, record["path"]).unlink(missing_ok=True)
+        except OSError:
+            pass  # A consumer may still hold the file on Windows.
 
     def write_candidate(self, arrays, iteration, kind, score=None, temporal=None):
         if kind == "preview":
@@ -346,7 +349,7 @@ class TrainingBridge:
                 self.next_control_check = time.monotonic() + 0.1
             # The stock trainer drains post-step callbacks before its next mutation.
             # Exact iteration matching is essential; never use the last unrelated row.
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.iteration in self.eval_steps else None
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if not self.preview_only and self.job.get("keep_best_evaluated", True) and self.iteration in self.eval_steps else None
             if score:
                 self.finish_writer(wait=True)
                 if better({**score, "count": self.count},
@@ -384,6 +387,7 @@ class TrainingBridge:
                 lf.session().request_stop()
 
     def on_end(self, hook):
+        final = None
         try:
             terminal = hook.get("terminal_state")
             if terminal not in {'completed', 'stopped', 'failed'}:
@@ -397,17 +401,24 @@ class TrainingBridge:
             if self.preview_only:
                 self.publish("failed" if self.error else "finalizing")
                 return
-            score = metric_at(self.root / "output/metrics.csv", self.iteration) if self.eval_steps else None
+            retain_evaluated = bool(self.eval_steps and self.job.get("keep_best_evaluated", True))
+            score = metric_at(self.root / "output/metrics.csv", self.iteration) if retain_evaluated else None
             model = lf.get_scene().training_model()
             if score and better({**score, "count": model.num_points},
                                 {**self.best["score"], "count": self.best["count"]}
                                 if self.best and self.best.get("score") else None):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "best", score))
-            if self.best is None or (not self.eval_steps and terminal != "failed"):
+            if self.best is None or (not retain_evaluated and terminal != "failed"):
                 self.retain_best(write_splat(self.root, self.capture(), self.iteration, "last"))
-            self.publish("failed" if self.error else "finalizing")
+            elif terminal == "completed" and not self.error and self.best.get("iteration") != self.iteration:
+                # Preserve the evaluation winner independently of the model shown at completion.
+                final = write_splat(self.root, self.capture(), self.iteration, "last", score)
+            self.publish("failed" if self.error else "finalizing", final=final)
         except Exception as error:
             self.error = self.error or str(error)
+            if final:
+                # The separate final PLY was never published. Keep the retained winner intact.
+                self.discard_artifact(final)
             self.publish("failed")
         finally:
             self.writer.shutdown(wait=True)
@@ -415,7 +426,8 @@ class TrainingBridge:
             # artifacts are full fidelity and no longer rotated by cleanup.
             presentation = {"schema": 1, **{key: value for key, value in (self.view_geometry or {}).items()
                                            if key != "cameras"}}
-            result = {**self.best, "root": str(self.root.absolute()), "presentation": presentation} if self.best else None
+            saved = self.best if self.error else final or self.best
+            result = {**saved, "root": str(self.root.absolute()), "presentation": presentation} if saved else None
             self.session.finish("failed" if self.error else terminal, error=self.error, result=result)
 
 

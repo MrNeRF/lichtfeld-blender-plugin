@@ -11,12 +11,14 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     job_settings = status.get("job", {})
     capture_only = job_settings.get("capture_only", False)
     animation = bool(job_settings.get("animation"))
-    evaluation = job_settings.get("enable_eval", True)
+    evaluation = job_settings.get("enable_eval", True) and job_settings.get("keep_best_evaluated", True)
     phase = workflow.phase(status.get("state", settings.status))
     capture = phase in workflow.CAPTURE_PHASES
     busy = settings.operation_busy
     result = settings.result_object
     best = status.get("best") or status.get("result")
+    final = status.get("result") if phase == "completed" else None
+    compare_saved = bool(final and best and best.get("score") and final.get("id") != best.get("id"))
     flags = workflow.actions(phase, external=external, result=bool(result), best=bool(best),
                              checkpoint=bool(status.get("checkpoint_available")), busy=busy,
                              control=status.get("control_available", False))
@@ -119,28 +121,43 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         header, preview = layout.panel("lichtfeld_job_preview", default_closed=False)
         header.label(text="Preview")
         if preview is not None:
-            preview.label(text=(f"Shown: step {int(result.get('lichtfeld_iteration', 0)):,} · {int(result.get('lichtfeld_count', 0)):,} points"
-                                if result else "No preview was produced" if phase in workflow.TERMINAL else "Waiting for the first preview…"))
+            if result:
+                preview.label(text=translate("Shown: step {step} · {count} points",
+                                             step=f"{int(result.get('lichtfeld_iteration', 0)):,}",
+                                             count=f"{int(result.get('lichtfeld_count', 0)):,}"), translate=False)
+            else:
+                preview.label(text="No preview was produced" if phase in workflow.TERMINAL else "Waiting for the first preview…")
             quality = "No saved model is available" if phase in workflow.TERMINAL else "Preview updates automatically"
             if result:
                 kind = result.get('lichtfeld_kind', 'preview')
                 if status.get("preview_fallback") and kind == "preview":
-                    quality = f"Auto limited · {int(result.get('lichtfeld_count', 0)):,} points"
+                    quality = translate("Automatically limited")
                 else:
-                    quality = ('Best evaluated model' if kind == 'best' else 'Saved model' if kind != 'preview' else 'Shared preview' if external else
-                               'Full preview' if status.get('job', {}).get('full_preview', settings.full_preview) else 'Limited preview')
+                    if (final and result.get("lichtfeld_artifact") == final.get("id")
+                            and final.get("iteration") == status.get("iteration")):
+                        quality = translate("Final model")
+                    elif kind == "best":
+                        quality = translate("Best evaluated")
+                    elif kind != "preview":
+                        quality = translate("Saved model")
+                    elif external:
+                        quality = translate("Shared preview")
+                    else:
+                        quality = translate("Full preview" if job_settings.get("full_preview", settings.full_preview) else "Limited preview")
                 quality += f" · SH {int(result.get('lichtfeld_sh_degree', 0))}"
             elif status.get("preview_fallback"):
                 quality = "Preview size limited automatically"
             wrapped(preview, quality)
+            if not external and (compare_saved or (evaluation and phase in workflow.TRAINING_PHASES)):
+                row = preview.row(align=True)
+                row.enabled = not busy
+                viewing_best = status.get("viewer_mode") == "best"
+                row.operator("lichtfeld.model_view", text="Final model" if compare_saved else "Current",
+                             depress=not viewing_best).mode = "CURRENT"
+                best_row = row.row(align=True)
+                best_row.enabled = bool(best)
+                best_row.operator("lichtfeld.model_view", text="Best evaluated", depress=viewing_best).mode = "BEST"
             if phase in workflow.TRAINING_PHASES and not external:
-                if evaluation:
-                    row = preview.row(align=True)
-                    row.enabled = not busy
-                    row.operator("lichtfeld.model_view", text="Current", depress=status.get("viewer_mode") != "best").mode = "CURRENT"
-                    best_row = row.row(align=True)
-                    best_row.enabled = bool(best)
-                    best_row.operator("lichtfeld.model_view", text="Best evaluated", depress=status.get("viewer_mode") == "best").mode = "BEST"
                 row = preview.row()
                 row.enabled = flags["previews"]
                 row.operator(command, text="Freeze preview" if settings.previews_enabled else "Resume preview", icon="PAUSE" if settings.previews_enabled else "PLAY").action = "preview_off" if settings.previews_enabled else "preview_on"
@@ -245,8 +262,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             wrapped(details, "Trainer colors provides a separate navigable view for color comparison.")
             if not color_view:
                 details.operator("lichtfeld.capture_lighting", text="Use capture lighting", icon="LIGHT")
-        if flags["import"] and not color_view:
-            details.operator("lichtfeld.import_result", text="Load best saved model" if evaluation else "Load saved model", icon="IMPORT")
+        if flags["import"] and not color_view and not compare_saved:
+            details.operator("lichtfeld.import_result", text="Import saved model" if final else
+                             "Load best saved model" if evaluation else "Load saved model", icon="IMPORT")
         if not external and not color_view:
             details.operator("lichtfeld.open_job", text="Open job folder", icon="FILE_FOLDER")
             if not settings.running:
