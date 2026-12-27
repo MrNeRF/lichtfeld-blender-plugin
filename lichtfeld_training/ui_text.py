@@ -15,6 +15,7 @@ CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'N
 # Workspace enum tooltips use the same context as its tab labels.
 CONTEXT_ONLY |= {
     'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only', 'Target object',
+    'Choose how native training uses foreground alpha masks; whole-scene captures use Automatic or None',
     'Sample the curve by count or maximum world-space distance',
     'Station points',
     'Choose evenly spaced camera positions; Panorama stations adds several views at each position',
