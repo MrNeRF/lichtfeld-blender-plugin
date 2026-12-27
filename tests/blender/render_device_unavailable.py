@@ -54,3 +54,23 @@ assert not list((job/'dataset/images').glob('*.png'))
 assert not (job/'training.json').exists()
 assert ext.read_json(job/'capture-render.json')['state'] == 'failed'
 print('MISSING_EXPLICIT_GPU_NO_CPU_FALLBACK_OR_RENDER_PASS',state['error'],flush=True)
+
+view = bpy.context.preferences.view
+view.use_translate_interface = True
+view.language = 'it_IT'
+raw = state['error']
+message = ext.ui_text.render_diagnostic(raw, state['error_translation'])
+expected = 'Dispositivo di rendering non disponibile: Missing selected GPU. Controlla i dispositivi di rendering.'
+assert ext.ui_text.translate(message) == expected
+
+request = ext.read_json(job/'job.json')['render_settings']['request']
+try:
+    ext.scene_render.render_devices.probe(bpy.app.binary_path, request)
+except ValueError as error:
+    observed = []
+    ext.ui_runtime.report_failure(observed.append, error)
+    assert observed == [raw]
+    assert ext.ui_text.translate(observed[0]) == expected
+else:
+    raise AssertionError('The disposable device check accepted a missing GPU')
+print('MISSING_GPU_TRANSLATED_IN_JOB_AND_DEVICE_CHECK_PASS', flush=True)

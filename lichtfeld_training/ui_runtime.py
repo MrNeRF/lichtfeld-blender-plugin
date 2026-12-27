@@ -9,6 +9,7 @@ import uuid
 import bpy
 from mathutils import Matrix
 from .session_reader import Observer, blender_fields
+from .ui_text import error_message
 from .visibility import set_hidden, source_steps, object_steps
 from .session_geometry import source_model_transform
 
@@ -53,7 +54,7 @@ def report_notice(level, message):
 def report_failure(callback, error):
     try:
         if callback:
-            callback(str(error))
+            callback(error_message(error))
         else:
             logging.getLogger(__name__).error("LichtFeld operation failed: %s", error)
     except ReferenceError:

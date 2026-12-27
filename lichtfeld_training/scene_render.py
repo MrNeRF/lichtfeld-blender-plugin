@@ -5,7 +5,7 @@ import json
 import time
 import bpy
 from . import render_devices, ui_runtime
-from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, translate, translate_error
+from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, error_message, translate, translate_error
 
 _cache = {}
 _pending = set()
@@ -68,9 +68,9 @@ def readiness(scene):
     try:
         request = device_request(scene)
     except ValueError as error:
-        return {'ok': False, 'message': str(error)}
+        return {'ok': False, 'message': error_message(error)}
     if request['mode'] == 'CPU':
-        return _cache.get(key_for(request), {'ok': True, 'effective': {'engine': 'CYCLES', 'backend': 'CPU', 'devices': [{'name': 'CPU rendering · verifying processor'}]}})
+        return _cache.get(key_for(request), {'ok': True})
     return _cache.get(key_for(request), {'ok': False, 'checking': True, 'message': 'Checking render devices…'})
 
 
@@ -93,7 +93,7 @@ def tick(scene, force=False):
     def failed(error):
         if generation == _generation:
             _pending.discard(key)
-            _cache[key] = {'ok': False, 'message': str(error), 'retry': time.monotonic() + 30}
+            _cache[key] = {'ok': False, 'message': error, 'retry': time.monotonic() + 30}
     ui_runtime.submit(lambda: render_devices.probe(binary, request), done, failed)
 
 
@@ -174,7 +174,7 @@ def summary_lines(value, effective=None):
     if names:
         device_line = translate('Render device: {name}', name=names)
     elif request.get('mode') == 'CPU':
-        device_line = 'CPU'
+        device_line = 'CPU' if effective is not None else translate('CPU rendering · verifying processor')
     elif request.get('mode') == 'GRAPHICS':
         device_line = translate('Automatic graphics GPU · checking')
     else:
