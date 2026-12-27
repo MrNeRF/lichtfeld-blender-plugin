@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, translate_tip, unregister_translations
+from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, translate_error, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -707,7 +707,7 @@ class _RigOperation:
                 if not self.committed:
                     for _ in self.cleanup():
                         pass
-                self.report({"ERROR"}, rig_edit.error_text(error))
+                self.report({"ERROR"}, translate_error(error))
                 return {"CANCELLED"}
         context.scene.lichtfeld_training.operation_busy = True
         self.timer = context.window_manager.event_timer_add(0.02, window=context.window)
@@ -786,7 +786,7 @@ class _RigOperation:
             self.scene.lichtfeld_training.operation_busy = False
             return {"CANCELLED"} if self.cancelled else {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, rig_edit.error_text(error))
+            self.report({"ERROR"}, translate_error(error))
             if not self.committed and not self.cancelled:
                 self.cancelled = True
                 self.work.close()
@@ -1113,13 +1113,18 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         if capture_sources:
             for _ in preflight.remember_sources(settings, capture_sources):
                 yield
-        summary = f"{len(points)} stations × {len(station_directions)} = {total} cameras" if station_directions else f"{total} cameras"
         if repeated:
-            self.report({"WARNING"}, f"{repeated} new camera poses repeat capture views. Adjust the rig before adding it to Capture sets.")
-        elif capture_sets:
-            self.report({"INFO"}, f"Created {summary}. Add the rig to Capture sets when ready.")
+            self.report({"WARNING"}, translate(
+                "{count} new camera poses repeat capture views. Adjust the rig before adding it to Capture sets.",
+                count=repeated,
+            ))
         else:
-            self.report({"INFO"}, f"Applied {summary}. Review coverage before training.")
+            summary = (translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                 stations=len(points), views=len(station_directions), cameras=total)
+                       if station_directions else translate("Generated cameras: {count:,}", count=total))
+            notice = ("Rig created. {summary}. Add the rig to Capture sets when ready." if capture_sets
+                      else "Rig applied. {summary}. Review coverage before training.")
+            self.report({"INFO"}, translate(notice, summary=summary))
 
     def cleanup(self):
         for _ in rig_edit.rollback(self):
@@ -2037,7 +2042,7 @@ class LF_OT_import_animation(bpy.types.Operator):
             obj = animation_preview.add_to_scene(context.scene, context.scene.lichtfeld_training.job_directory,
                                                  ui_runtime.peek(context.scene).status["job"])
         except (OSError, ValueError, RuntimeError) as error:
-            self.report({"ERROR"}, translate(str(error)))
+            self.report({"ERROR"}, translate_error(error))
             return {"CANCELLED"}
         animation_preview.stop(context.scene)
         context.view_layer.objects.active = obj
@@ -2889,7 +2894,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                     rig_geometry.distance_layer_ratios(layers, settings.rig_nearest_percent,
                                                        settings.rig_layer_spacing or ' ')
                 except ValueError as error:
-                    wrapped(box, rig_edit.error_text(error))
+                    wrapped(box, translate_error(error))
             else:
                 rig_field('rig_nearest_percent', 'Near radius')
             rig_field('rig_inner_weight', 'Inner weight')
@@ -2897,7 +2902,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                 counts = rig_geometry.distance_layer_counts(settings.views, settings.rig_distance_layers,
                                                             settings.rig_inner_weight)
             except ValueError as error:
-                wrapped(box, rig_edit.error_text(error))
+                wrapped(box, translate_error(error))
             else:
                 counts_text = (' / '.join(map(str, counts)) if len(counts) <= 8
                                else translate("{outer} / … / {inner} ({layers} layers)",
@@ -3258,7 +3263,7 @@ def draw_training(self, context):
         if ready['environment'].get('folder_details'):
             wrapped(box, ready['environment']['folder_details'])
         if len(other_errors) > 5:
-            wrapped(box, f'{len(other_errors)-5:,} more issues; resolve the listed issues first.')
+            wrapped(box, translate("More issues: {count:,}. Resolve the listed issues first.", count=len(other_errors) - 5))
     draw_job_navigation(layout, settings)
 
 

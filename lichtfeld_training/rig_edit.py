@@ -14,15 +14,6 @@ PATH_LINK = "LichtFeld Path Transform"
 ROTATION = "LichtFeld Rotation Variation"
 
 
-def error_text(error):
-    from .rig_geometry import RigGeometryError
-    from .ui_text import translate
-
-    if isinstance(error, RigGeometryError):
-        return translate(error.message, **error.values)
-    return translate(str(error))
-
-
 def guide_creation_poll(operator, context):
     from .ui_text import translate
     s = context.scene.lichtfeld_training

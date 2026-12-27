@@ -515,7 +515,9 @@ class LF_OT_check_poses(bpy.types.Operator):
             except StopIteration as done:
                 result=done.value
                 show_result(context, result)
-                self.report({'INFO'}, f"{len(result['matches']):,} repeated camera poses; {len(result['camera_issues']):,} pose issues")
+                repeated = translate("Repeated poses (last check): {count:,}", count=len(result["matches"]))
+                issues = translate("Camera issues: {count:,}", count=len(result["camera_issues"]))
+                self.report({"INFO"}, f"{repeated} · {issues}")
                 return {'FINISHED'}
             except (ValueError, RuntimeError) as error:
                 self.report({'ERROR'}, str(error))

@@ -206,6 +206,18 @@ assert dataset.dataset_coverage == catalog[
     "Subject: {coverage:.0%} of image pixels. Consider moving the rig closer."
 ][turkish].format(coverage=0.05)
 
+animation = extension.animation_preview
+with (patch.object(animation.jobs, "read_job", return_value={"animation": {"frames": [{"frame": 42, "ordinal": 0}]}}),
+      patch.object(animation, "read_dataset_json", return_value={"frame_000001": {}})):
+    try:
+        animation.read_sequence(root)
+    except ValueError as error:
+        message = "Missing saved splat for frame {frame}"
+        assert str(error) == message.format(frame=42)
+        assert ui_text.translate_error(error) == catalog[message][turkish].format(frame=42)
+    else:
+        raise AssertionError("Mismatched animation frame was accepted")
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}

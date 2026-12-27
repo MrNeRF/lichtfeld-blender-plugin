@@ -15,6 +15,7 @@ from . import jobs, ui_runtime
 from .bridge_core import read_dataset_json
 from .session_geometry import source_model_transform
 from .session_reader import blender_fields, load_record
+from .ui_text import LocalizedValueError, translate, translate_error
 from .visibility import source_steps
 
 
@@ -52,7 +53,7 @@ def read_sequence(directory):
             raise ValueError("Invalid animation frame order")
         record = records.get(f"frame_{ordinal:06d}")
         if not isinstance(record, dict):
-            raise ValueError(f"Missing saved splat for frame {entry['frame']}")
+            raise LocalizedValueError("Missing saved splat for frame {frame}", frame=entry["frame"])
         path = Path(record["path"])
         path = path.relative_to(recorded_root if path.is_relative_to(recorded_root) else root)
         if (path.parts != ("splats", f"frame_{ordinal:06d}.ply")
@@ -197,11 +198,12 @@ def replace_scene_cloud(obj, cloud, key):
 
 def missing_sample(obj, message):
     if obj.data.get("lichtfeld_sample") != "unavailable":
-        replace_scene_cloud(obj, bpy.data.pointclouds.new("Unavailable animation frame"), "unavailable")
+        replace_scene_cloud(obj, bpy.data.pointclouds.new(translate("Unavailable animation frame")), "unavailable")
     if obj.get("lichtfeld_sequence_error") != message:
         obj["lichtfeld_sequence_error"] = message
         if current_thread() is main_thread():
-            ui_runtime.report_notice("WARNING", f"{obj.name}: {message}")
+            ui_runtime.report_notice("WARNING", translate("Animation preview for {name}: {detail}",
+                                                          name=obj.name, detail=translate(message)))
         else:
             print(f"LichtFeld: {obj.name}: {message}")
 
@@ -391,7 +393,7 @@ class Playback:
             self.displayed = sample_index(loaded_frame, frames, end) if loaded_frame is not None else None
             return self.update_visibility(index, playing)
         except Exception as error:
-            self.error = str(error)
+            self.error = translate_error(error)
             self.close()
             return True
     def update_visibility(self, index, playing=False):

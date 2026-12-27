@@ -6,11 +6,10 @@ import math
 import random
 
 
-class RigGeometryError(ValueError):
-    def __init__(self, message, **values):
-        super().__init__(message.format(**values))
-        self.message = message
-        self.values = values
+if __package__:
+    from .ui_text import LocalizedValueError
+else:
+    from ui_text import LocalizedValueError
 
 
 def seeded_offset(index, seed, amplitude, phase=0.0, stream=0):
@@ -158,7 +157,7 @@ def distance_layer_ratios(layers, nearest_percent, custom=''):
     except ValueError:
         ratios = ()
     if len(ratios) != layers or not all(0.01 <= inner < outer for outer, inner in zip(ratios, ratios[1:])):
-        raise RigGeometryError("Enter {count} inner percentages in descending order, from 1 to below 100", count=layers - 1)
+        raise LocalizedValueError("Enter {count} inner percentages in descending order, from 1 to below 100", count=layers - 1)
     return ratios
 
 
@@ -232,7 +231,7 @@ def sample_path(points, count, cyclic=False, *, spacing=None):
             raise ValueError('Spacing would exceed 1,000 cameras; increase the spacing')
         count = math.ceil(intervals) + (not cyclic)
         if not 4 <= count <= 1000:
-            raise RigGeometryError("Spacing would create {count:,} cameras; adjust it to create 4–1,000 cameras", count=count)
+            raise LocalizedValueError("Spacing would create {count:,} cameras; adjust it to create 4–1,000 cameras", count=count)
     for index in range(count):
         position = distance[-1] * index / (count if cyclic else count - 1)
         segment = min(len(points)-2, max(0, bisect.bisect_right(distance, position)-1))

@@ -67,6 +67,19 @@ def translate(text, *, context=None, **values):
     return message.format(**values) if values else message
 
 
+class LocalizedValueError(ValueError):
+    def __init__(self, message, **values):
+        super().__init__(message.format(**values))
+        self.message = message
+        self.values = values
+
+
+def translate_error(error):
+    if isinstance(error, LocalizedValueError):
+        return translate(error.message, **error.values)
+    return translate(str(error))
+
+
 def translate_tip(text):
     from bpy.app import translations
 
