@@ -2581,7 +2581,7 @@ def draw_training_controls(setup, settings, wrapped):
             frames = frame_numbers(*capture_range(settings.id_data, settings))
             box.label(text=translate("Steps: {steps:,} · {frames:,} captured frames", steps=temporal_step_budget(len(frames)), frames=len(frames)), translate=False)
         except ValueError as error:
-            box.label(text=str(error), icon="ERROR")
+            box.label(text=translate_error(error), translate=False, icon="ERROR")
     else:
         box.prop(settings, "iterations", text="Steps", text_ctxt=UI_CONTEXT)
     box.prop(settings, "max_points", text="Gaussians", text_ctxt=UI_CONTEXT)

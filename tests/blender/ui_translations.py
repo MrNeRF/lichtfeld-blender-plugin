@@ -278,6 +278,33 @@ except ValueError as error:
 else:
     raise AssertionError("Mismatched collection visibility was accepted")
 
+# The normal capture preflight distinguishes a reversed range and an unsupported temporal setup.
+rig.capture_timing = "RANGE"
+rig.animation_range = "CUSTOM"
+rig.animation_training = "TEMPORAL"
+rig.animation_start = 10
+rig.animation_end = 9
+rig.enable_eval = True
+
+for end, expected in (
+    (9, "Choose a valid animation frame range and step"),
+    (10, "Temporal training requires at least two captured frames."),
+    (12, "Turn off Evaluate model for temporal training."),
+):
+    rig.animation_end = end
+    scan = extension.preflight.collect(bpy.context)
+    try:
+        while True:
+            next(scan)
+    except StopIteration as exhausted:
+        messages = exhausted.value["errors"]
+    assert expected in messages, messages
+    for index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        assert ui_text.translate(expected) == catalog[expected][index]
+        if end == 12:
+            assert ui_text.translate("Evaluate model") in ui_text.translate(expected)
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
