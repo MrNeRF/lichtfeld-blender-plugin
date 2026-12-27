@@ -198,12 +198,12 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             plan = job_settings["animation"]
             if "animation_saved" in status and (not job_settings.get("temporal_training") or phase == "completed"):
                 saved, total = status["animation_saved"], status["animation_total"]
-                kind = "datasets" if capture_only else "splats"
-                count = f"{saved:,}" if phase == "completed" and saved == total else f"{saved:,} of {total:,}"
-                row.label(text=f"{count} {kind} · {plan['fps']:.3g} FPS")
+                label = ("Datasets: {saved:,}/{total:,} · {fps:.3g} FPS" if capture_only
+                         else "Splats: {saved:,}/{total:,} · {fps:.3g} FPS")
+                row.label(text=translate(label, saved=saved, total=total, fps=plan["fps"]), translate=False)
                 if missing := status.get("animation_missing"):
-                    wrapped(row, "Missing frames: " + ", ".join(map(str, missing))
-                            + ("..." if total-saved > len(missing) else ""))
+                    frames = ", ".join(map(str, missing)) + ("…" if total - saved > len(missing) else "")
+                    wrapped(row, translate("Missing frames: {frames}", frames=frames))
             playback = animation_preview.current(context.scene)
             if status.get("sequence_frames") and phase == "completed":
                 row.operator("lichtfeld.import_animation", icon="ADD")

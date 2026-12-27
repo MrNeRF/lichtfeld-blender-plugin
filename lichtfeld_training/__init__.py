@@ -662,8 +662,9 @@ class LF_OT_panorama_density(bpy.types.Operator):
         self.layout.prop(self, 'maximum_step')
         settings = context.scene.lichtfeld_training
         count, total = self.proposal(settings)
-        label = "views per row" if settings.rig_station_shape == 'GRID' else "views per station"
-        self.layout.label(text=f"{count:,} {label} · {total:,} cameras")
+        label = ("Views per row: {count:,} · Cameras: {total:,}" if settings.rig_station_shape == 'GRID'
+                 else "Views per station: {count:,} · Cameras: {total:,}")
+        self.layout.label(text=translate(label, count=count, total=total), translate=False)
         if total > capture_settings.MAX_VIEWS:
             self.layout.label(text="Increase step or reduce stations or rows", icon='ERROR')
 
@@ -2146,8 +2147,9 @@ class LF_OT_resume(bpy.types.Operator):
         job = self.saved_status(context).get('job', {})
         interval = job.get('eval_interval')
         if interval is not None:
-            action = "Save and evaluate" if job.get("enable_eval", True) else "Save checkpoints"
-            self.layout.label(text=f"{action} every {interval:,} steps")
+            label = ("Save and evaluate every {interval:,} steps" if job.get("enable_eval", True)
+                     else "Save checkpoints every {interval:,} steps")
+            self.layout.label(text=translate(label, interval=interval), translate=False)
         self.layout.label(text="Saved training and preview settings are retained.")
 
     def execute(self, context):
@@ -2567,16 +2569,19 @@ def draw_training_controls(setup, settings, wrapped):
     box.prop(settings, "sh_degree", text="SH degree")
     method = settings.bl_rna.properties['strategy'].enum_items[settings.strategy].name
     if settings.strategy != 'mrnf':
-        box.label(text='Method: ' + method)
+        box.label(text=translate("Method: {name}", name=method), translate=False)
     if settings.use_depth_loss or settings.use_normal_loss:
-        box.label(text='Maps: ' + ' + '.join(name for name, enabled in
-                  (('Depth', settings.use_depth_loss), ('Normals', settings.use_normal_loss)) if enabled))
-        for name, enabled, weight in (('Depth', settings.use_depth_loss, settings.depth_loss_weight),
-                                      ('Normals', settings.use_normal_loss, settings.normal_loss_weight)):
-            if enabled:
-                box.label(text=f'{name} loss: {weight:g}' if weight > 0 else f'{name}: maps only')
+        maps = [(translate(name, context=context), weight)
+                for name, context, enabled, weight in (
+                    ('Depth', None, settings.use_depth_loss, settings.depth_loss_weight),
+                    ('Normals', UI_CONTEXT, settings.use_normal_loss, settings.normal_loss_weight))
+                if enabled]
+        box.label(text=translate("Maps: {maps}", maps=" + ".join(name for name, _ in maps)), translate=False)
+        for name, weight in maps:
+            label = "{name} loss: {weight:g}" if weight > 0 else "{name}: maps only"
+            box.label(text=translate(label, name=name, weight=weight), translate=False)
     if settings.optimizer_file:
-        wrapped(box, 'Optimizer JSON: ' + Path(settings.optimizer_file).name)
+        wrapped(box, translate("Optimizer JSON: {filename}", filename=Path(settings.optimizer_file).name))
     if settings.keep_all_checkpoints:
         box.label(text='Keep all checkpoints enabled')
     if settings.mask_mode != 'AUTO':
@@ -3231,8 +3236,8 @@ def draw_training(self, context):
             start.label(text='Poses not checked yet', icon='BLANK1')
         else:
             repeats = len(report['repeats'])
-            start.label(text=f"{repeats:,} repeated {'pose' if repeats == 1 else 'poses'} (last check)",
-                        icon='BLANK1')
+            start.label(text=translate("Repeated poses (last check): {count:,}", count=repeats),
+                        translate=False, icon='BLANK1')
     covered = set(preflight.save_issues()) if not backend_required else set()
     if backend_required:
         covered.add(installation.get('message', 'Choose your LichtFeld Studio installation.'))

@@ -146,6 +146,6 @@ layout = Layout()
 with patch.object(ext.ui_runtime, 'peek', return_value=None), patch.object(ext.preflight, 'environment', return_value=installation), patch.object(ext.preflight, 'cached', return_value=ready), patch.object(ext.rig_analysis, 'last_result', return_value={'repeats': [('Capture 001', 'Repeated view')]}):
     ext.draw_training(SimpleNamespace(layout=layout), context)
 assert ('lichtfeld.camera_report', 'Check camera poses…', True) in layout.records
-assert ('label', '1 repeated pose (last check)', True) in layout.records
+assert ('label', 'Repeated poses (last check): 1', True) in layout.records
 assert not any(name == 'label' and 'camera issue' in (label or '') for name, label, _ in layout.records)
 print('CAMERA_SUMMARY_PRESERVES_ENVIRONMENT_AND_SAVE_ERRORS_PASS',flush=True)
