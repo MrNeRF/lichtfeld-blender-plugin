@@ -28,6 +28,7 @@ extension = importlib.import_module(module)
 ui_text = extension.ui_text
 operator_types = []
 enum_labels = set()
+enum_tips = set()
 for cls in extension._CLASSES:
     if issubclass(cls, bpy.types.Operator):
         namespace, name = cls.bl_idname.split(".", 1)
@@ -38,6 +39,8 @@ for cls in extension._CLASSES:
             continue
         enum_labels.update((item.name, prop.translation_context) for item in prop.enum_items
                            if any(char.isalpha() for char in item.name))
+        enum_tips.update((item.description, prop.translation_context) for item in prop.enum_items
+                         if any(char.isalpha() for char in item.description))
 
 # Native device and engine names, optimizer identifiers, and native localized cognates.
 enum_invariant = {"CPU", "Cycles", "EEVEE", "IGS+", "MCMC", "MRNF"}
@@ -92,6 +95,8 @@ for index, locale in enumerate(ui_text.LOCALES):
         display = bpy.app.translations.pgettext_iface(label, context)
         if label not in enum_invariant | enum_shared.get(locale, set()):
             assert display != label, (locale, context, label)
+    for tip, context in enum_tips:
+        assert bpy.app.translations.pgettext_tip(tip, context) != tip, (locale, context, tip)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
