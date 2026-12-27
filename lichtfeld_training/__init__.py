@@ -1973,7 +1973,7 @@ class LF_OT_inspect_dataset(bpy.types.Operator):
         def fail(error):
             current = bpy.path.abspath(s.dataset_job_directory) if s.dataset_job_directory else s.job_directory
             if current == directory:
-                s.dataset_summary = str(error)
+                s.dataset_summary = translate(error)
         ui_runtime.submit(lambda: jobs.captured_dataset(directory), done, fail)
         return {"FINISHED"}
 
@@ -2018,8 +2018,8 @@ class LF_OT_restart(bpy.types.Operator):
                                   failure=lambda error: ui_runtime.report_notice("WARNING", error))
         def failed(error):
             s.operation_busy = False
-            s.dataset_summary = str(error)
-            ui_runtime.report_notice("ERROR", error)
+            s.dataset_summary = translate(error)
+            ui_runtime.report_notice("ERROR", s.dataset_summary)
         ui_runtime.submit(work, done, failed)
         return {"FINISHED"}
 

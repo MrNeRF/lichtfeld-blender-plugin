@@ -450,12 +450,14 @@ def captured_dataset(directory, options=None):
                                         ("use_normal_loss", "normals", ".tiff")):
         if options.get(enabled):
             if not (candidate / folder).is_dir():
-                raise ValueError("This dataset has no " + folder + ". Capture those maps first.")
+                message = ("This dataset has no depths. Capture those maps first." if folder == "depths"
+                           else "This dataset has no normals. Capture those maps first.")
+                raise ValueError(message)
             # Capture uses the image basename for each supervision map.
             for frame in frames:
                 name = Path(frame["file_path"]).stem + extension
                 if not (candidate / folder / name).is_file():
-                    raise ValueError("A saved supervision map is missing: " + folder + "/" + name)
+                    raise LocalizedValueError("A saved supervision map is missing: {path}", path=f"{folder}/{name}")
     coverage = [frame.get("mask_foreground_fraction") for frame in frames]
     if coverage and all(type(value) in (int, float) and 0 <= value <= 1 for value in coverage):
         manifest = {**manifest, "foreground_fraction": sum(coverage) / len(coverage)}

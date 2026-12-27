@@ -159,4 +159,20 @@ with tempfile.TemporaryDirectory() as directory:
  # Export metadata is reusable by fresh training without exporting again.
  job,_=ext.jobs.restart_data(output,{'iterations':100,'optimizer_schedule':{'refine_start':0,'refine_end':.95,'growth_end':.5}},backend='TRUSTED',jobs_directory=prefs.jobs_directory)
  assert not job.get('capture_only') and not job.get('export_parent')
+ # Exercise the actual dataset check after removing a file from this scratch export.
+ initialization = output/'pointcloud.ply'
+ retained = output/'retained.ply'
+ initialization.rename(retained)
+ s.dataset_job_directory = str(output)
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  with patch.object(ext.ui_runtime, 'submit', side_effect=immediate):
+   assert bpy.ops.lichtfeld.inspect_dataset() == {'FINISHED'}
+  assert s.dataset_summary == 'Manca la nuvola di punti di inizializzazione salvata'
+  assert retained.is_file() and not initialization.exists()
+ finally:
+  retained.rename(initialization)
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('DATASET_VALIDATION_FAILURE_TRANSLATED_PASS', flush=True)
  print('DATASET_ONLY_CAPTURE_EXPORT_REUSE_AND_NONFATAL_FOLDER_PASS',flush=True)
