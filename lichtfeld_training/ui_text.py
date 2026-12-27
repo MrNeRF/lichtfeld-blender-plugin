@@ -24,6 +24,7 @@ CONTEXT_ONLY |= {
     'Choose the largest interval along the evaluated curve in world units; endpoints are included on open paths',
     'Use each Poly control point as a station',
     'Set a capture range independently of the scene',
+    'Choose the scene range or set a custom capture range',
     "Use the scene's playback range",
     'Train without the captured foreground mask',
     'Enforce the captured foreground alpha',

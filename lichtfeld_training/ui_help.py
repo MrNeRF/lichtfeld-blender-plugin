@@ -112,6 +112,14 @@ PROPERTIES = {
 }
 
 TRAINING = {
+    'capture_timing': 'Choose a single frame or a range of frames to capture',
+    'animation_range': 'Choose the scene range or set a custom capture range',
+    'animation_start': 'First frame in the custom capture range',
+    'animation_end': 'Last frame in the custom capture range',
+    'animation_training': 'Choose separate splats per frame or one temporal model',
+    'retry_job_file': 'Job file used to retry a capture',
+    'test_render_sample': 'Current sample of the test render',
+    'test_render_samples': 'Total samples for the test render',
     'means_lr': 'Initial learning rate for Gaussian positions',
     'means_lr_end': 'Final learning rate for Gaussian positions',
     'shs_lr': 'Learning rate for color coefficients; -1 uses the MRNF automatic value',

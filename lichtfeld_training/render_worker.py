@@ -14,7 +14,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, digest, artifact_path, capture_mask_outputs
 from capture_observations import DepthCoverageError
-from ui_text import diagnostic_translation
+from ui_text import LocalizedValueError, diagnostic_translation
 
 
 def render_test_image(root):
@@ -175,7 +175,7 @@ def read_capture_rgba(path, width, height):
     try:
         image.colorspace_settings.name = 'Non-Color'
         if tuple(image.size) != (width, height):
-            raise ValueError('Incomplete capture image: ' + str(path))
+            raise LocalizedValueError('Incomplete capture image: {path}', path=str(path))
         values = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(values)
         np.clip(values, 0, 1, out=values)
@@ -227,7 +227,7 @@ def render_dataset(job_path, reuse_images=False):
             if not path.is_file():
                 missing.append(str(path))
     if missing:
-        raise ValueError("Missing capture assets: " + "; ".join(missing[:8]))
+        raise LocalizedValueError("Missing capture assets: {assets}", assets="; ".join(missing[:8]))
     sources = [bpy.data.objects[name] for name in job["sources"] if name in bpy.data.objects]
     if len(sources) != len(job["sources"]):
         raise ValueError("A source object is missing from the capture")
@@ -359,7 +359,7 @@ def render_dataset(job_path, reuse_images=False):
     try:
         for index, camera in enumerate(cameras):
             if camera.data.type != "PERSP":
-                raise ValueError(f"Camera {camera.name} is not perspective")
+                raise LocalizedValueError("Camera {name} is not perspective", name=camera.name)
             camera.data.dof.use_dof = False
             scene.camera = camera
             depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -393,7 +393,9 @@ def render_dataset(job_path, reuse_images=False):
                 for kind, enabled in (('depths', job.get('use_depth_loss')), ('normals', job.get('use_normal_loss'))):
                     path = output / kind / f'view_{index:06d}.tiff'
                     if enabled and (not path.is_file() or path.is_symlink()):
-                        raise ValueError(f'Saved {kind} for view {index+1} are missing. Existing images are preserved.')
+                        raise LocalizedValueError(
+                            'Saved {kind} for view {view} are missing. Existing images are preserved.',
+                            kind=kind, view=index + 1)
             if geometry:
                 frame.update(geometry.export(np.array(matrix), job.get('use_depth_loss'), job.get('use_normal_loss'), frame, rgba))
             if masked and not reuse_images:
