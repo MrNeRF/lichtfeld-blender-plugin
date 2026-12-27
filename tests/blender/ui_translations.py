@@ -69,6 +69,9 @@ for index, locale in enumerate(ui_text.LOCALES):
     for label, fields in (
         ("Page / {pages}", {"pages": 7}),
         ("Capture cameras: {count}", {"count": 42}),
+        ("Appearance: {options}", {"options": "PPISP"}),
+        ("Rig reference: {name}", {"name": "Custom Object"}),
+        ("Foreground mask: {mode}", {"mode": "Custom Mask"}),
         ("Camera issues: {count:,}", {"count": 8}),
         ("{included:,} included · {excluded:,} excluded", {"included": 42, "excluded": 5}),
         ("Training budget: {steps:,} steps", {"steps": 1200}),

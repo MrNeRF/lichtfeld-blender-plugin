@@ -12,6 +12,19 @@ CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Poi
                  'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates', 'Gaussians', 'Sweep',
                  'Completed', 'Paused', 'Preparing', 'Rendering', 'Starting', 'Stopped'}
 CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere'}
+# Workspace enum tooltips use the same context as its tab labels.
+CONTEXT_ONLY |= {
+    'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only',
+    'Train without the captured foreground mask',
+    'Enforce the captured foreground alpha',
+    'Ignore pixels outside the captured foreground',
+    'Match the captured alpha when present; otherwise train without a foreground mask',
+    'Use the native three-band interpretation of captured alpha',
+    'LichtFeld workspace',
+    'Choose Portal assets or the scene capture and training workflow',
+    'Prepare cameras and datasets, train or view a trainer',
+    'Browse and import your Portal assets',
+}
 LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS', 'tr_TR')
 
 

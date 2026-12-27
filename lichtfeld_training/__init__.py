@@ -2580,11 +2580,12 @@ def draw_training_controls(setup, settings, wrapped):
     if settings.keep_all_checkpoints:
         box.label(text='Keep all checkpoints enabled')
     if settings.mask_mode != 'AUTO':
-        box.label(text='Foreground mask: ' + settings.bl_rna.properties['mask_mode'].enum_items[settings.mask_mode].name)
-    appearance = [settings.bl_rna.properties[name].name for name in
+        mode = settings.bl_rna.properties['mask_mode'].enum_items[settings.mask_mode].name
+        box.label(text=translate("Foreground mask: {mode}", mode=translate(mode, context=UI_CONTEXT)), translate=False)
+    appearance = [translate(settings.bl_rna.properties[name].name) for name in
                   ('use_exposure_correction', 'use_ppisp', 'use_bilateral_grid') if getattr(settings, name)]
     if appearance:
-        wrapped(box, 'Appearance: ' + ', '.join(appearance))
+        wrapped(box, translate("Appearance: {options}", options=", ".join(appearance)))
     advanced = draw_disclosure(box, "training_advanced", "Advanced")
     if advanced is not None:
         box = advanced
@@ -2650,7 +2651,7 @@ def draw_capture_format(box, scene, settings, wrapped):
 
 def draw_capture_overrides(box, settings, wrapped):
     enabled = any((settings.override_optics, settings.override_shift, settings.override_clipping))
-    content = draw_disclosure(box, 'camera_overrides_open', 'Camera overrides' + (' · active' if enabled else ''))
+    content = draw_disclosure(box, 'camera_overrides_open', 'Camera overrides · active' if enabled else 'Camera overrides')
     if content is None:
         return
     col = content.column(align=True)
@@ -2686,17 +2687,17 @@ def draw_capture_reference(box, rig):
     """Show the applied reference, not unapplied generator controls."""
     reference = rig.lichtfeld_rig_reference
     if reference.mode == 'UNSET':
-        subject = 'Existing camera poses'
+        subject = translate('Existing camera poses')
     elif reference.mode == 'COLLECTION':
-        subject = reference.collection.name if reference.collection else 'Missing reference collection'
+        subject = reference.collection.name if reference.collection else translate('Missing reference collection')
     elif reference.mode == 'SCENE':
-        subject = 'Entire scene'
+        subject = translate('Entire scene')
     else:
         entry = reference.objects[0] if reference.objects else None
-        subject = (entry.object.name if entry.object else 'Missing: ' + entry.name) if entry else 'No reference objects'
+        subject = (entry.object.name if entry.object else translate('Missing: {name}', name=entry.name)) if entry else translate('No reference objects')
         if len(reference.objects) > 1:
             subject += f' (+{len(reference.objects)-1:,})'
-    box.label(text='Rig reference: ' + subject, icon='BLANK1')
+    box.label(text=translate("Rig reference: {name}", name=subject), translate=False, icon='BLANK1')
 
 
 
@@ -2803,7 +2804,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     if show_recovery:
         box.operator('lichtfeld.capture_collection_entry', text='Include edited rig').use_edited = True
     if settings.capture_collections and collection_count:
-        box.label(text='Checking cameras…' if ready.get('checking') else f"{len(ready['cameras']):,} capture cameras",
+        box.label(text='Checking cameras…' if ready.get('checking') else translate("Capture cameras: {count}", count=f'{len(ready["cameras"]):,}'),
                   icon='BLANK1')
     if rig:
         status = ('Updating setup…' if settings.operation_busy else
@@ -2811,7 +2812,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                   'Rig/framing changes need Apply' if rig_changed else '')
         if status or not settings.capture_collections:
             box.label(text=status or ('Checking cameras…' if ready.get('checking') else
-                      f"{len(ready['cameras']):,} capture cameras"), icon='BLANK1')
+                      translate("Capture cameras: {count}", count=f'{len(ready["cameras"]):,}')), icon='BLANK1')
         additional = len(ready['cameras']) - ready.get('generated_cameras', 0)
         if managed and not settings.capture_collections and additional > 0:
             box.label(text=translate("{generated:,} generated · {additional:,} additional", generated=ready.get("generated_cameras", 0), additional=additional), translate=False, icon='BLANK1')
