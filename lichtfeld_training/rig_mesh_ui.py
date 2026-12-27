@@ -6,7 +6,7 @@ import math
 import bpy
 
 from .rig_mesh import (MAX_GRID_VIEWS, MIN_GRID_VIEWS, evaluated_guide, grid_geometry, rectangle_axes)
-from .ui_text import translate
+from .ui_text import LocalizedValueError, translate, translate_error
 
 
 class LF_OT_planar_grid_guide(bpy.types.Operator):
@@ -99,9 +99,11 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
             rows = max(1, math.ceil(math.nextafter(height / step_y, 0)))
             columns = max(columns, math.ceil(MIN_GRID_VIEWS / rows))
             if rows * columns > MAX_GRID_VIEWS:
-                raise ValueError(f'{rows * columns:,} cameras needed (limit {MAX_GRID_VIEWS:,}). Reduce overlap, increase distance or use a wider lens')
+                raise LocalizedValueError(
+                    '{count:,} cameras needed (limit {limit:,}). Reduce overlap, increase distance or use a wider lens',
+                    count=rows * columns, limit=MAX_GRID_VIEWS)
         except (ValueError, RuntimeError) as error:
-            self.report({'ERROR'}, translate(str(error)))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         settings.rig_grid_rows = rows
         settings.rig_grid_columns = columns

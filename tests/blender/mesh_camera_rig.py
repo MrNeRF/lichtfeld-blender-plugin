@@ -156,12 +156,18 @@ assert bpy.ops.lichtfeld.suggest_planar_grid_spacing.poll()
 scene.render.resolution_y = 512
 assert bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=50) == {'FINISHED'}
 s.rig_grid_distance = .01
+view = bpy.context.preferences.view
+old_language, old_translation = view.language, view.use_translate_interface
+view.use_translate_interface = True
+view.language = 'it_IT'
 try:
     bpy.ops.lichtfeld.suggest_planar_grid_spacing(overlap=95)
 except RuntimeError as error:
-    assert 'Reduce overlap' in str(error)
+    assert 'camere (limite: 1,000). Riduci la sovrapposizione' in str(error), error
 else:
     raise AssertionError('Over-budget spacing was accepted')
+finally:
+    view.language, view.use_translate_interface = old_language, old_translation
 assert (s.rig_grid_rows, s.rig_grid_columns) == (5, 4)
 assert len(cameras) == 12 and all(o.name in s.camera_collection.objects for o in cameras)
 s.rig_mesh_orientation = 'OUTWARD'
