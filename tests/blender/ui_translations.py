@@ -24,7 +24,13 @@ view.language = 'zh_HANS'
 
 module = "lichtfeld_training"
 assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
-ui_text = importlib.import_module(f"{module}.ui_text")
+extension = importlib.import_module(module)
+ui_text = extension.ui_text
+operator_types = []
+for cls in extension._CLASSES:
+    if issubclass(cls, bpy.types.Operator):
+        namespace, name = cls.bl_idname.split(".", 1)
+        operator_types.append(getattr(getattr(bpy.ops, namespace), name).get_rna_type())
 catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
@@ -64,6 +70,13 @@ for index, locale in enumerate(ui_text.LOCALES):
                           "rig_nearest_percent", "rig_custom_layer_spacing", "animation_step", "rig_path_sampling"):
         prop = bpy.context.scene.lichtfeld_training.bl_rna.properties[property_name]
         assert bpy.app.translations.pgettext_tip(prop.description, prop.translation_context) == catalog[prop.description][index], (locale, property_name)
+    for rna in operator_types:
+        for message, gettext in ((rna.name, bpy.app.translations.pgettext_iface),
+                                 (rna.description, bpy.app.translations.pgettext_tip)):
+            display = gettext(message, rna.translation_context)
+            assert display != message, (locale, rna.identifier, message)
+            if message in catalog:
+                assert display == catalog[message][index], (locale, rna.identifier, message)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale

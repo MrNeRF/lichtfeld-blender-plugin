@@ -205,7 +205,7 @@ def draw(box, scene, wrapped):
 
 class LF_OT_render_settings(bpy.types.Operator):
     bl_idname = 'lichtfeld.render_settings'
-    bl_label = 'Render settings'
+    bl_label = 'Capture render settings'
     bl_description = 'Open a dedicated window with Blender’s official Render or Output Properties for the source scene; close it to return to capture setup'
     section: bpy.props.EnumProperty(items=[('RENDER', 'Render', 'Engine, sampling, denoising and light paths'),
                                            ('OUTPUT', 'Output', 'Scene resolution, scale and pixel aspect')])

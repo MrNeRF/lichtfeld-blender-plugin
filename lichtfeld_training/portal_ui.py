@@ -569,6 +569,7 @@ class LF_OT_portal_action(bpy.types.Operator):
 class LF_OT_close_portal_gallery(bpy.types.Operator):
     bl_idname = "lichtfeld.close_portal_gallery"
     bl_label = "Close Portal Gallery"
+    bl_description = "Close the Portal Gallery"
     bl_options = {"INTERNAL"}
 
     def execute(self, context):
