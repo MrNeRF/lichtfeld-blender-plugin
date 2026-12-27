@@ -375,7 +375,8 @@ class LF_OT_floor_stations(bpy.types.Operator):
             for name in ('spacing', 'height', 'clearance'):
                 if not self.properties.is_property_set(name):
                     setattr(self, name, getattr(self, name) / scale)
-        return context.window_manager.invoke_props_dialog(self, title="Update floor stations" if self.refresh else self.bl_label)
+        title = "Update floor stations" if self.refresh else self.bl_label
+        return context.window_manager.invoke_props_dialog(self, title=translate(title))
 
     def draw(self, context):
         self.layout.use_property_split = True

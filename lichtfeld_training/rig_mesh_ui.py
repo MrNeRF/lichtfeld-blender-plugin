@@ -75,7 +75,7 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
         return True
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_props_dialog(self, width=320, confirm_text='Suggest')
+        return context.window_manager.invoke_props_dialog(self, width=320, confirm_text=translate('Suggest'))
 
     def draw(self, context):
         self.layout.prop(self, 'overlap')

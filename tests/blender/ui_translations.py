@@ -386,6 +386,16 @@ with patch.object(extension.ui_runtime, 'report_notice') as notice:
     assert ui_text.translate(diagnostic) == catalog[expected][ui_text.LOCALES.index("it_IT")]
 assert not rig.running and not rig.job_directory
 
+# Dialog overrides do not go through the native RNA property label lookup.
+view.language = 'it_IT'
+dialog = SimpleNamespace(invoke_props_dialog=lambda operator, **kwargs: kwargs)
+context = SimpleNamespace(scene=bpy.context.scene, window_manager=dialog)
+from lichtfeld_training.rig_mesh_ui import LF_OT_planar_grid_spacing
+from lichtfeld_training.rig_path import LF_OT_floor_stations
+
+assert LF_OT_planar_grid_spacing.invoke(None, context, None)["confirm_text"] == "Suggerisci"
+assert LF_OT_floor_stations.invoke(SimpleNamespace(refresh=True), context, None)["title"] == "Aggiorna le stazioni del pavimento"
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
