@@ -128,7 +128,7 @@ def import_target(scene):
 
 def import_steps(scene, identifier, count, fields):
     if not bpy.app.background and bpy.ops.ed.undo_push.poll():
-        bpy.ops.ed.undo_push(message="Before Portal import")
+        bpy.ops.ed.undo_push(message=translate("Before Portal import"))
     cloud = yield from ui_runtime.pointcloud_steps(fields, count, "Portal splat")
     committed = False
     obj = None
@@ -145,8 +145,8 @@ def import_steps(scene, identifier, count, fields):
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
         if not bpy.app.background and bpy.ops.ed.undo_push.poll():
-            bpy.ops.ed.undo_push(message="Import Portal splat")
-        runtime().update(phase="idle", message="Imported into " + scene.name)
+            bpy.ops.ed.undo_push(message=translate("Import Portal splat"))
+        runtime().update(phase="idle", message=translate("Imported into {scene}", scene=scene.name))
     finally:
         if not committed:
             if obj is not None:
@@ -384,7 +384,7 @@ def account_controls(layout):
         row.operator("lichtfeld.portal_action", text="Open network preferences", icon="PREFERENCES").action = "network_preferences"
     if account and account.signed_in:
         row = layout.row()
-        row.label(text=account.display_name, icon="USER")
+        row.label(text=account.display_name, translate=False, icon="USER")
         actions = row.row(align=True)
         actions.alignment = "RIGHT"
         actions.enabled = snapshot["phase"] in ("idle", "failed", "canceled", "thumbnail")
@@ -392,7 +392,7 @@ def account_controls(layout):
         actions.operator("lichtfeld.portal_action", text="Sign out").action = "sign_out"
     elif bpy.app.online_access and account and account.linking:
         layout.label(text="Approve the connection in your browser", icon="URL")
-        layout.label(text="Code: " + account.user_code)
+        layout.label(text=translate("Device code: {code}", code=account.user_code), translate=False)
         row = layout.row(align=True)
         row.operator("lichtfeld.portal_action", text="Open browser", icon="URL").action = "browser"
         row.operator("lichtfeld.portal_action", text="Copy code", icon="COPYDOWN").action = "copy"
@@ -452,7 +452,7 @@ def gallery_controls(layout, context):
             card = grid.box()
             card.template_icon(icon_value=_icons[item.identifier].icon_id if item.identifier in _icons else IMAGE_ICON,
                                scale=GALLERY_WIDTH / GALLERY_COLUMNS / 20 - 1.5)
-            card.label(text=item.title, icon="OUTLINER_OB_POINTCLOUD")
+            card.label(text=item.title, translate=False, icon="OUTLINER_OB_POINTCLOUD")
             if item.description:
                 draw_paragraph(card, item.description[:120], 260, context.preferences.system.ui_scale)
             action = card.row()
@@ -465,12 +465,12 @@ def gallery_controls(layout, context):
     else:
         layout.label(text="No matching projects" if settings.search else "Your Portal gallery is empty", icon="INFO")
     if target:
-        layout.label(text="Import into: " + target.name, icon="SCENE_DATA")
+        layout.label(text=translate("Import into: {scene}", scene=target.name), translate=False, icon="SCENE_DATA")
     if reason:
         draw_paragraph(layout, reason, 850, context.preferences.system.ui_scale)
     if busy:
         phase = {"import": "Downloading", "checking": "Checking download", "converting": "Preparing asset", "decoding": "Preparing Blender data", "importing": "Adding to scene", "refresh": "Refreshing gallery", "ready": "Waiting to import"}.get(snapshot["phase"], "Working")
-        layout.progress(factor=snapshot["progress"], type="BAR", text=phase)
+        layout.progress(factor=snapshot["progress"], type="BAR", text=translate(phase))
         if snapshot["phase"] != "sign_out":
             row = layout.row()
             row.alignment = "LEFT"
@@ -510,7 +510,7 @@ class LF_OT_portal_action(bpy.types.Operator):
             title = "Sign out of Portal?" if self.action == "sign_out" else "Clear Portal cache?"
             message = ("Sign out of the account shared with LichtFeld Studio. Imported objects stay in Blender." if self.action == "sign_out"
                        else "Remove cached downloads and thumbnails. Imported objects and training jobs remain.")
-            return context.window_manager.invoke_confirm(self, event, title=title, message=message)
+            return context.window_manager.invoke_confirm(self, event, title=translate(title), message=translate(message))
         return self.execute(context)
 
     def execute(self, context):
