@@ -28,6 +28,15 @@ def fixture(directory, views=4):
     return root
 
 class DatasetReuse(unittest.TestCase):
+    def test_missing_supervision_map_preserves_relative_filename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = fixture(directory)
+            (root / "dataset" / "normals").mkdir()
+            with self.assertRaisesRegex(ValueError, "normals/view_000000.tiff") as caught:
+                jobs.captured_dataset(root, {"use_normal_loss": True})
+            self.assertEqual(caught.exception.args[0].template, "A saved supervision map is missing: {path}")
+            self.assertEqual(caught.exception.args[0].values, {"path": "normals/view_000000.tiff"})
+
     def test_saved_mask_requirements_follow_the_original_capture(self):
         with tempfile.TemporaryDirectory() as directory:
             root = fixture(directory)

@@ -3,7 +3,7 @@
 """Stable job controls: snapshot staging is deliberately absent from UI policy."""
 from pathlib import Path
 from . import workflow, scene_render
-from .ui_text import CONTEXT, draw_disclosure, translate
+from .ui_text import CONTEXT, CONTEXT_ONLY, draw_disclosure, render_diagnostic, translate
 
 
 def draw(layout, context, settings, status, reader_error, wrapped, color_view=False, status_error=False, reader_stopped=False):
@@ -26,17 +26,19 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     command = "lichtfeld.color_view_command" if color_view else "lichtfeld.training_command"
     heading = ("Training continues · viewing only" if phase == 'controller lost' and status.get('backend_alive') else
                workflow.status_label(phase))
-    job.label(text="Connected trainer · Read only" if external else
-                   "Dataset export" if capture_only and not animation else heading, icon="LINKED" if external else "RENDER_STILL")
+    title = "Connected trainer · Read only" if external else "Dataset export" if capture_only and not animation else heading
+    job.label(text=title, text_ctxt=CONTEXT if title in CONTEXT_ONLY else "",
+              icon="LINKED" if external else "RENDER_STILL")
     completed_sequence = animation and phase == "completed" and status.get("sequence_frames")
     if animation and status.get("message") and not completed_sequence:
-        wrapped(job, status["message"])
+        wrapped(job, render_diagnostic(status["message"], status.get("message_translation")))
     if external or (capture_only and not animation):
-        job.label(text=workflow.status_label(phase))
+        phase_label = workflow.status_label(phase)
+        job.label(text=phase_label, text_ctxt=CONTEXT if phase_label in CONTEXT_ONLY else "")
     job_error = status.get('error') or (settings.detail if not status and phase == 'failed' else '')
     if job_error:
         job.label(text='Job needs attention', icon='ERROR')
-        wrapped(job, job_error)
+        wrapped(job, render_diagnostic(job_error, status.get('error_translation')))
     if reader_stopped:
         job.operator("lichtfeld.reconnect_job", text="Reconnect viewer", icon="FILE_REFRESH")
     if not capture_only and phase in workflow.TERMINAL and 'iteration' in status:
@@ -60,7 +62,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 frames = job_settings["animation"]["frames"]
                 ordinal = status["capture_ordinal"]
                 fraction = (ordinal + min(1., done / max(1, view_total))) / len(frames)
-                text = f"Frame {frames[ordinal]['frame']} ({ordinal+1}/{len(frames)}) · {text}"
+                text = translate("Frame {frame} ({index}/{count}) · {progress}",
+                                 frame=frames[ordinal]["frame"], index=ordinal + 1,
+                                 count=len(frames), progress=text)
             job.progress(factor=fraction, type="BAR", text=text)
         elif phase == "training animation":
             sample = status.get("temporal")
@@ -69,7 +73,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                     and sample.get("frame_count") == len(frames) and 1 <= sample["frame_index"] <= len(frames)):
                 source_frame = frames[sample["frame_index"] - 1]["frame"]
                 job.progress(factor=min(1., step / max(1, total)), type="BAR",
-                             text=f"Step {step:,} / {total:,} · Training frame {source_frame} ({sample['frame_index']}/{sample['frame_count']})")
+                             text=translate("Step {step:,} / {total:,} · Training frame {frame} ({index}/{count})",
+                                            step=step, total=total, frame=source_frame,
+                                            index=sample["frame_index"], count=sample["frame_count"]))
             else:
                 step = status.get("animation_step", 0)
                 steps = status.get("animation_steps") or total
@@ -77,7 +83,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                     current = status.get("animation_run_index", 1)
                     count = max(1, status.get("animation_run_count", 1))
                     job.progress(factor=min(1., (current - 1 + step / steps) / count), type="BAR",
-                                 text=f"Frame {current}/{count} this run · Step {step:,}/{steps:,}")
+                                 text=translate("Frame {current}/{count} this run · Step {step:,}/{steps:,}",
+                                                current=current, count=count, step=step, steps=steps))
             from . import animation_preview
             playback = animation_preview.current(context.scene)
             if playback and playback.object and not playback.error:
@@ -95,10 +102,11 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             legacy = status.get('job', {})
             lines = scene_render.summary_lines(requested, render.get('effective'))
             if not requested and legacy.get('engine'):
-                lines = (f"{legacy['engine']} · legacy capture", 'Device details were not recorded by this job',
-                         f"{legacy.get('samples', 0)} samples")
+                lines = (translate("{engine} · legacy capture", engine=legacy["engine"]),
+                         translate("Device details were not recorded by this job"),
+                         translate("Samples: {count}", count=legacy.get("samples", 0)))
             for line in lines:
-                job.label(text=line)
+                job.label(text=line, translate=False)
         if phase in workflow.TRAINING_PHASES and not external:
             row = job.split(factor=.38, align=True)
             row.enabled = flags["pause"]
@@ -167,7 +175,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 row.operator("lichtfeld.compare_result", text="Show source" if settings.show_result else "Show splat", icon="HIDE_OFF")
                 row.operator("lichtfeld.trainer_color_view", text="Trainer colors", icon="SHADING_RENDERED")
             if external and settings.session_camera_count:
-                preview.prop(settings, "show_session_cameras", text=f"Capture cameras ({settings.session_camera_count})")
+                preview.prop(settings, "show_session_cameras", text=translate("Capture cameras: {count}", count=settings.session_camera_count), translate=False)
             preview_error = status.get('preview_error') or (reader_error if not status_error else '')
             if preview_error:
                 preview.label(text='Preview update needs attention', icon='ERROR')
@@ -193,12 +201,12 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             plan = job_settings["animation"]
             if "animation_saved" in status and (not job_settings.get("temporal_training") or phase == "completed"):
                 saved, total = status["animation_saved"], status["animation_total"]
-                kind = "datasets" if capture_only else "splats"
-                count = f"{saved:,}" if phase == "completed" and saved == total else f"{saved:,} of {total:,}"
-                row.label(text=f"{count} {kind} · {plan['fps']:.3g} FPS")
+                label = ("Datasets: {saved:,}/{total:,} · {fps:.3g} FPS" if capture_only
+                         else "Splats: {saved:,}/{total:,} · {fps:.3g} FPS")
+                row.label(text=translate(label, saved=saved, total=total, fps=plan["fps"]), translate=False)
                 if missing := status.get("animation_missing"):
-                    wrapped(row, "Missing frames: " + ", ".join(map(str, missing))
-                            + ("..." if total-saved > len(missing) else ""))
+                    frames = ", ".join(map(str, missing)) + ("…" if total - saved > len(missing) else "")
+                    wrapped(row, translate("Missing frames: {frames}", frames=frames))
             playback = animation_preview.current(context.scene)
             if status.get("sequence_frames") and phase == "completed":
                 row.operator("lichtfeld.import_animation", icon="ADD")
@@ -242,21 +250,25 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             if size.get('width') and size.get('height'):
                 details.label(text=f"{size['width']} × {size['height']} px")
             if not capture_only and recorded.get('iterations'):
-                details.label(text=f"Training budget: {recorded['iterations']:,} steps")
+                details.label(text=translate("Training budget: {steps:,} steps", steps=recorded["iterations"]), translate=False)
         render = status.get('capture_render', {})
         if render:
             details.label(text='Capture render devices', icon='RENDER_STILL')
             for line in scene_render.summary_lines(render.get('requested'), render.get('effective')):
                 wrapped(details, line)
             if render.get('error'):
-                wrapped(details, str(render['error'])[:2048])
+                raw = str(render['error'])[:2048]
+                wrapped(details, render_diagnostic(raw, render.get('error_translation')))
         if settings.detail:
             wrapped(details, settings.detail)
         if status.get("preview_note"):
             wrapped(details, status["preview_note"])
         if status.get("geometry_error"):
-            wrapped(details, "Capture cameras: " + status["geometry_error"] + ". Model updates continue; camera metadata retries automatically.")
-        details.label(text="Session: " + Path(settings.attached_session or settings.job_directory).name[:8])
+            wrapped(details, translate(
+                "Capture cameras: {detail}. Model updates continue; camera metadata retries automatically.",
+                detail=status["geometry_error"]))
+        session = Path(settings.attached_session or settings.job_directory).name[:8]
+        details.label(text=translate("Session: {id}", id=session), translate=False)
         if result:
             details.prop(settings, "preview_hold_seconds", text="Preview settling (s)")
             wrapped(details, "Trainer colors provides a separate navigable view for color comparison.")

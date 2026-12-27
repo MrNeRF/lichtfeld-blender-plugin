@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, unregister_translations
+from .ui_text import LocalizedMessage, diagnostic_translation, draw_disclosure, draw_paragraph, error_message, register_translations, translate, translate_error, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -258,19 +258,19 @@ class LichtFeldPreferences(bpy.types.AddonPreferences):
         row.operator("lichtfeld.verify_installation", icon="CHECKMARK")
         if self.backend_path:
             installation = preflight.environment(self, advisory=True)
-            for line in textwrap.wrap(installation['message'], width=70):
-                layout.label(text=line)
+            for line in textwrap.wrap(translate(installation['message']), width=70):
+                layout.label(text=line, translate=False)
             if warning := installation.get("temporal_warning"):
                 warning_box = layout.box()
-                for index, line in enumerate(textwrap.wrap(warning, width=70)):
-                    warning_box.label(text=line, icon="ERROR" if index == 0 else "BLANK1")
+                for index, line in enumerate(textwrap.wrap(translate(warning), width=70)):
+                    warning_box.label(text=line, translate=False, icon="ERROR" if index == 0 else "BLANK1")
         layout.prop(self, "jobs_directory")
-        for line in textwrap.wrap("Jobs: " + preflight.jobs_folder(self), width=70):
-            layout.label(text=line)
-        for line in textwrap.wrap("Training runs in a separate process. Closing Blender does not stop it.", width=70):
-            layout.label(text=line)
-        for line in textwrap.wrap("Reopen the saved project to reconnect, or use Open job if it is not listed.", width=70):
-            layout.label(text=line)
+        for line in textwrap.wrap(translate("Jobs: {path}", path=preflight.jobs_folder(self)), width=70):
+            layout.label(text=line, translate=False)
+        for line in textwrap.wrap(translate("Training runs in a separate process. Closing Blender does not stop it."), width=70):
+            layout.label(text=line, translate=False)
+        for line in textwrap.wrap(translate("Reopen the saved project to reconnect, or use Open job if it is not listed."), width=70):
+            layout.label(text=line, translate=False)
 
 
 class LichtFeldSourceRef(bpy.types.PropertyGroup):
@@ -311,7 +311,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_reference: PointerProperty(type=LichtFeldRigReference, description='Independent subject used for camera placement; never restricts captured content')
     mode: EnumProperty(name="Workflow", items=[("NEW", "New", "Prepare a dataset or start a new training job"),
         ("OPEN", "Open job", "Reconnect to an existing training job"),
-        ("CONNECT", "Connect", "Read-only view of an active trainer")])
+        ("CONNECT", "Connect to trainer", "Read-only view of an active trainer")])
     dataset_mode: EnumProperty(name="Task", items=[
         ("CAPTURE", "Capture and train", "Generate a dataset from this scene, then start training automatically", 'PLAY', 0),
         ("EXPORT", "Generate dataset only", "Choose a folder and generate images, calibrated cameras and optional maps; no trainer is needed", 'EXPORT', 2),
@@ -366,9 +366,9 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     quality: EnumProperty(name="Preset", items=[
         ("DRAFT", "Draft", "Fast iteration to check coverage and appearance"),
         ("BALANCED", "Balanced", "More views and a larger model"),
-        ("HIGH", "High", "More capture and training time"),
+        ("HIGH", "High quality", "More capture and training time"),
         ("CUSTOM", "Scene settings", "Keep the current render and training settings")], get=quality_get, set=quality_set)
-    rig_mode: EnumProperty(name="Distribution", items=[
+    rig_mode: EnumProperty(name="Rig distribution", items=[
         ("HEMISPHERE", "Hemisphere / cap", "Equal-area coverage between elevation limits"),
         ("SPHERE", "Sphere", "Uniform coverage around the whole object"),
         ("RINGS", "Orbit / rings", "One full turn per ring, without duplicate cameras"),
@@ -376,7 +376,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("MESH", "Placement mesh", "Distribute cameras over a helper mesh, which is excluded from capture")])
     rig_min: FloatProperty(name="Minimum elevation", default=0, min=-90, max=90)
     rig_max: FloatProperty(name="Maximum elevation", default=85, min=-90, max=90)
-    rig_rings: IntProperty(name="Rings", default=1, min=1, max=250)
+    rig_rings: IntProperty(name="Orbit rings", default=1, min=1, max=250)
     rig_auto_fit: BoolProperty(name="Automatic framing", default=True,
         description="Fit the rig reference at the chosen lens and output aspect; disable to choose an exact distance from the center")
     rig_radius: FloatProperty(name="Camera radius", default=3, min=.01, max=1000000, subtype="DISTANCE", unit="LENGTH",
@@ -413,7 +413,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         get=rig_edit.live_aim_get, set=rig_edit.live_aim_set,
         description="Move the aiming point now, or its offset when following an object; Escape cancels the gesture")
     rig_lens: FloatProperty(name="Focal length (mm)", default=24, min=1, max=500)
-    rig_target: PointerProperty(name="Target object", type=bpy.types.Object)
+    rig_target: PointerProperty(name="Target object", type=bpy.types.Object, translation_context=UI_CONTEXT)
     rig_aim: PointerProperty(name="Viewport aim target", type=bpy.types.Object)
     rig_aim_mode: EnumProperty(name="Aim at", items=[
         ("SOURCE", "Reference center", "Center of the rig reference bounding box; capture content is independent"),
@@ -432,7 +432,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ('POINTS', 'Station points', 'Use each Poly control point as a station')])
     rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', description="Even intervals no larger than this distance along the curve; requires 4–1,000 positions")
-    rig_station_shape: EnumProperty(name="Coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
+    rig_station_shape: EnumProperty(name="Panorama coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
         ('BAND', 'Horizontal band', 'Views at one elevation'),
         ('GRID', 'Panorama grid', 'Ordered rows of perspective cameras with matching azimuths; choose views per row and elevations'),
         ('ELEVATION', 'Vertical band (uniform)', 'Views within an elevation range and horizontal sweep'),
@@ -441,7 +441,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_station_rows: IntProperty(name="Rows", default=2, min=1, max=1000, description="Ordered elevation rows; total views per station equals rows times views per row")
     rig_station_min: FloatProperty(name="Minimum elevation", default=-45, min=-90, max=90, description="Lower elevation relative to the facing frame, in degrees; Panorama grid supports -89.9 to 89.9 degrees")
     rig_station_max: FloatProperty(name="Maximum elevation", default=45, min=-90, max=90, description="Upper elevation relative to the facing frame, in degrees; Panorama grid supports -89.9 to 89.9 degrees")
-    rig_station_frame: EnumProperty(name="Facing", description="Choose the reference for each panorama sector; apply to update", items=[
+    rig_station_frame: EnumProperty(name="Facing direction", description="Choose the reference for each panorama sector; apply to update", items=[
         ('GUIDE', 'Guide axes', 'All stations share the guide object axes; azimuth sets the sector start'),
         ('PATH', 'Along path', 'Center each sector along the path with guide Z up; vertical tangents need another facing reference'),
         ('TARGET', 'Toward target', 'Center each sector on the existing aim target with world Z up; moving it updates directions immediately after Apply')])
@@ -452,10 +452,10 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_path_reverse: BoolProperty(name="Reverse viewing direction", description="Look toward the previous sampled point without changing positions; applies to Follow path or Panorama stations facing Along path")
     rig_path_link: BoolProperty(name="Follow guide transforms", description="After Apply, cameras follow guide movement, rotation and uniform scaling in Object Mode. Curve edits, spacing/count changes and nonuniform scaling need Apply")
     rig_mesh: PointerProperty(name="Placement mesh", type=bpy.types.Object, poll=lambda self,obj: obj.type == 'MESH')
-    rig_mesh_distribution: EnumProperty(name="Placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
+    rig_mesh_distribution: EnumProperty(name="Camera placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
     rig_grid_columns: IntProperty(name="Views per pass", default=4, min=1, max=1000,
                                   description="Camera positions along the first edge of the rectangle (local X on a new guide)")
-    rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000,
+    rig_grid_rows: IntProperty(name="Grid passes", default=4, min=1, max=1000,
                                description="Number of parallel passes across the width of the guide")
     rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
                                     subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION,
@@ -465,11 +465,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION)
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
     seed_points: IntProperty(name="Initial point budget", default=training_options.PROFILES['mrnf']['init_num_pts'], min=1000, max=250000)
-    rig_orientation: EnumProperty(name="Orientation", items=[
+    rig_orientation: EnumProperty(name="Orientation of views", items=[
         ("TARGET", "Look at target", "Aim at the explicit target or source center"),
         ("TANGENT", "Follow path", "Aim along the sampled path"),
         ("PANORAMA", "Panorama stations", "Several perspective views per curve station, using guide, path or target facing; not an equirectangular panorama")])
-    rig_radial_orientation: EnumProperty(name="Orientation", items=[
+    rig_radial_orientation: EnumProperty(name="Orientation of views", items=[
         ("TARGET", "Look at target", "One perspective camera at each position"),
         ("PANORAMA", "Panorama stations", "Several perspective cameras at each position, oriented around the direction to the aim target")])
     rig_parameter_source: PointerProperty(type=bpy.types.Collection, options={'HIDDEN'},
@@ -524,11 +524,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     capture_lens: FloatProperty(name="Focal length (mm)", default=35, min=1, max=500)
     capture_sensor_width: FloatProperty(name="Sensor width (mm)", default=36, min=1, max=100)
     capture_sensor_height: FloatProperty(name="Sensor height (mm)", default=24, min=1, max=100)
-    capture_sensor_fit: EnumProperty(name="Sensor fit", items=[('AUTO','Auto','Fit the longer image dimension'),
-        ('HORIZONTAL','Horizontal','Fit sensor width'),('VERTICAL','Vertical','Fit sensor height')])
+    capture_sensor_fit: EnumProperty(name="Sensor fit", items=[('AUTO','Automatic','Fit the longer image dimension'),
+        ('HORIZONTAL','Fit width','Fit sensor width'),('VERTICAL','Fit height','Fit sensor height')])
     override_shift: BoolProperty(name="Common lens shift", description="Set the same image shift on every capture copy; zero recenters them")
-    capture_shift_x: FloatProperty(name="Shift X", default=0, min=-2, max=2)
-    capture_shift_y: FloatProperty(name="Shift Y", default=0, min=-2, max=2)
+    capture_shift_x: FloatProperty(name="Lens shift X", default=0, min=-2, max=2)
+    capture_shift_y: FloatProperty(name="Lens shift Y", default=0, min=-2, max=2)
     override_clipping: BoolProperty(name="Common clipping", description="Set near/far clipping distances on capture copies only")
     capture_clip_start: FloatProperty(name="Near", default=.01, min=.00001, max=100000, subtype='DISTANCE', unit='LENGTH')
     capture_clip_end: FloatProperty(name="Far", default=1000, min=.00002, max=1000000, subtype='DISTANCE', unit='LENGTH')
@@ -662,8 +662,9 @@ class LF_OT_panorama_density(bpy.types.Operator):
         self.layout.prop(self, 'maximum_step')
         settings = context.scene.lichtfeld_training
         count, total = self.proposal(settings)
-        label = "views per row" if settings.rig_station_shape == 'GRID' else "views per station"
-        self.layout.label(text=f"{count:,} {label} · {total:,} cameras")
+        label = ("Views per row: {count:,} · Cameras: {total:,}" if settings.rig_station_shape == 'GRID'
+                 else "Views per station: {count:,} · Cameras: {total:,}")
+        self.layout.label(text=translate(label, count=count, total=total), translate=False)
         if total > capture_settings.MAX_VIEWS:
             self.layout.label(text="Increase step or reduce stations or rows", icon='ERROR')
 
@@ -678,7 +679,7 @@ class LF_OT_panorama_density(bpy.types.Operator):
         try:
             capture_settings.validate_view_count(total)
         except ValueError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         settings.rig_station_views = count
         return {'FINISHED'}
@@ -706,7 +707,7 @@ class _RigOperation:
                 if not self.committed:
                     for _ in self.cleanup():
                         pass
-                self.report({"ERROR"}, str(error))
+                self.report({"ERROR"}, translate_error(error))
                 return {"CANCELLED"}
         context.scene.lichtfeld_training.operation_busy = True
         self.timer = context.window_manager.event_timer_add(0.02, window=context.window)
@@ -720,7 +721,7 @@ class _RigOperation:
             # Native cancellation cannot keep its modal handler alive to wait.
             # Keep the currently rendered datablocks; canonical Apply repairs
             # interrupted preparation after rendering instead of deleting IDs.
-            self.report({'WARNING'}, 'Rig preparation interrupted during rendering. Apply rig settings after rendering finishes')
+            self.report({'WARNING'}, translate('Rig preparation interrupted during rendering. Apply rig settings after rendering finishes'))
             self.scene.lichtfeld_training.operation_busy = False
             restore = False
         if restore:
@@ -733,7 +734,7 @@ class _RigOperation:
                     for _ in self.cleanup():
                         pass
             except Exception as error:
-                self.report({'WARNING'}, 'Rig cleanup interrupted: ' + str(error))
+                self.report({'WARNING'}, translate('Rig cleanup interrupted: {detail}', detail=error_message(error)))
             finally:
                 try:
                     self.scene.lichtfeld_training.operation_busy = False
@@ -768,7 +769,7 @@ class _RigOperation:
             return {"PASS_THROUGH"}
         if rig_edit.render_busy(context):
             if not self.render_waiting:
-                self.report({'INFO'}, 'Rig update waits for Blender to finish rendering or unlock the interface')
+                self.report({'INFO'}, translate('Rig update waits for Blender to finish rendering or unlock the interface'))
                 self.render_waiting = True
             return {'PASS_THROUGH'}
         self.render_waiting = False
@@ -785,7 +786,7 @@ class _RigOperation:
             self.scene.lichtfeld_training.operation_busy = False
             return {"CANCELLED"} if self.cancelled else {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, translate_error(error))
             if not self.committed and not self.cancelled:
                 self.cancelled = True
                 self.work.close()
@@ -809,10 +810,10 @@ class LF_OT_capture_collection(bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         if properties.index >= 0:
-            return 'Remove this entry from capture while keeping the collection in Blender'
+            return translate_tip('Remove this entry from capture while keeping the collection in Blender')
         if properties.use_edited:
-            return 'Include the rig you are editing alongside the current capture sets'
-        return 'Add a collection to the list of cameras to capture'
+            return translate_tip('Include the rig you are editing alongside the current capture sets')
+        return translate_tip('Add a collection to the list of cameras to capture')
 
     @classmethod
     def poll(cls, context):
@@ -852,19 +853,19 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         if properties.new_rig:
-            return "Create a separate rig from these settings. The capture sets stay as they are"
-        return cls.bl_description
+            return translate_tip("Create a separate rig from these settings. The capture sets stay as they are")
+        return translate_tip(cls.bl_description)
 
     @classmethod
     def poll(cls, context):
         s = context.scene.lichtfeld_training
         if s.rig_mode == 'PATH' and s.rig_path_sampling == 'POINTS' and context.mode != 'OBJECT':
-            cls.poll_message_set('Return to Object Mode to apply station edits')
+            cls.poll_message_set(translate('Return to Object Mode to apply station edits'))
             return False
         if s.running or s.operation_busy or rig_edit.live_root(s):
             return False
         if rig_edit.render_busy(context):
-            cls.poll_message_set("Finish Blender's render or locked job before updating the rig")
+            cls.poll_message_set(translate("Finish Blender's render or locked job before updating the rig"))
             return False
         return True
 
@@ -872,7 +873,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         settings = context.scene.lichtfeld_training
         rig = settings.camera_collection
         if not self.new_rig and rig and rig.get('lichtfeld_generated') and settings.rig_parameter_source != rig:
-            self.report({'ERROR'}, "Load selected rig before applying changes")
+            self.report({'ERROR'}, translate("Load selected rig before applying changes"))
             return {'CANCELLED'}
         return super().execute(context)
 
@@ -920,7 +921,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
             path_curve = settings.rig_curve
             if settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame != 'TARGET' and path_curve:
                 frame = capture_settings.rigid_frame(path_curve.evaluated_get(depsgraph).matrix_world.copy(),
-                    f'Panorama guide {path_curve.name}', shear_hint='apply scale on the guide and inspect rotated parents')
+                    LocalizedMessage("Panorama guide {name}", name=path_curve.name), shear_hint='apply scale on the guide and inspect rotated parents')
                 path_rotation = frame.to_quaternion().normalized()
             explicit = settings.rig_path_sampling == 'POINTS'
             if explicit and (settings.rig_path_link or settings.rig_orientation == 'TANGENT' or
@@ -1112,13 +1113,18 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         if capture_sources:
             for _ in preflight.remember_sources(settings, capture_sources):
                 yield
-        summary = f"{len(points)} stations × {len(station_directions)} = {total} cameras" if station_directions else f"{total} cameras"
         if repeated:
-            self.report({"WARNING"}, f"{repeated} new camera poses repeat capture views. Adjust the rig before adding it to Capture sets.")
-        elif capture_sets:
-            self.report({"INFO"}, f"Created {summary}. Add the rig to Capture sets when ready.")
+            self.report({"WARNING"}, translate(
+                "{count} new camera poses repeat capture views. Adjust the rig before adding it to Capture sets.",
+                count=repeated,
+            ))
         else:
-            self.report({"INFO"}, f"Applied {summary}. Review coverage before training.")
+            summary = (translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                 stations=len(points), views=len(station_directions), cameras=total)
+                       if station_directions else translate("Generated cameras: {count:,}", count=total))
+            notice = ("Rig created. {summary}. Add the rig to Capture sets when ready." if capture_sets
+                      else "Rig applied. {summary}. Review coverage before training.")
+            self.report({"INFO"}, translate(notice, summary=summary))
 
     def cleanup(self):
         for _ in rig_edit.rollback(self):
@@ -1142,8 +1148,8 @@ class LF_OT_live_rig(_RigOperation, bpy.types.Operator):
     @classmethod
     def description(cls, context, _properties):
         if context and context.scene and rig_edit.live_root(context.scene.lichtfeld_training):
-            return 'Keep current camera poses and return to rig settings; Blender Undo restores live editing'
-        return cls.bl_description
+            return translate_tip('Keep current camera poses and return to rig settings; Blender Undo restores live editing')
+        return translate_tip(cls.bl_description)
 
     @classmethod
     def poll(cls, context):
@@ -1153,10 +1159,10 @@ class LF_OT_live_rig(_RigOperation, bpy.types.Operator):
         if not s.camera_collection or not s.camera_collection.get('lichtfeld_generated'):
             return False
         if not rig_edit.live_root(s) and s.rig_parameter_source != s.camera_collection:
-            cls.poll_message_set('Load the selected rig first')
+            cls.poll_message_set(translate('Load the selected rig first'))
             return False
         if not rig_edit.live_root(s) and rig_edit.radial_panorama(s):
-            cls.poll_message_set('Use Apply to edit panorama stations')
+            cls.poll_message_set(translate('Use Apply to edit panorama stations'))
             return False
         return True
 
@@ -1211,7 +1217,9 @@ def launch_supervisor(job):
     except Exception as error:
         jobs.release_source(job)
         try:
-            atomic_json(root / "state.json", {"job_id":job["id"], "state":"failed", "error":str(error), "updated":time.time()})
+            atomic_json(root / "state.json", {
+                "job_id": job["id"], "state": "failed", "error": str(error),
+                "error_translation": diagnostic_translation(error), "updated": time.time()})
         except OSError:
             pass
         raise
@@ -1285,10 +1293,10 @@ class LF_OT_create_capture_region(bpy.types.Operator):
     def poll(cls, context):
         settings = context.scene.lichtfeld_training
         if context.mode != 'OBJECT':
-            cls.poll_message_set("Return to Object Mode to create a capture region")
+            cls.poll_message_set(translate("Return to Object Mode to create a capture region"))
             return False
         if settings.running or settings.operation_busy or rig_edit.live_root(settings) or rig_edit.render_busy(context):
-            cls.poll_message_set("Finish the current operation before creating a capture region")
+            cls.poll_message_set(translate("Finish the current operation before creating a capture region"))
             return False
         return not settings.capture_region_object
 
@@ -1311,7 +1319,7 @@ class LF_OT_create_capture_region(bpy.types.Operator):
                     low, high = done.value
                     break
                 except ValueError as error:
-                    self.report({'ERROR'}, str(error))
+                    self.report({'ERROR'}, translate_error(error))
                     return {'CANCELLED'}
             center = (low + high) * .5
             # An ellipsoid with these radii encloses the entire source box.
@@ -1343,8 +1351,8 @@ class LF_OT_pick_sources(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return ('Use selected surface objects for rig placement and aiming; captured content stays unchanged'
-                if properties.for_rig else cls.bl_description)
+        return translate_tip(('Use selected surface objects for rig placement and aiming; captured content stays unchanged'
+                if properties.for_rig else cls.bl_description))
     @classmethod
     def poll(cls, context):
         s = context.scene.lichtfeld_training
@@ -1354,7 +1362,7 @@ class LF_OT_pick_sources(bpy.types.Operator):
         sources = [obj for obj in context.selected_objects if preflight.is_surface(obj, preflight.capture_helpers(s))]
         for_rig = self.for_rig
         if not sources:
-            self.report({"ERROR"}, "Select surface objects for the rig reference first" if for_rig else "Select the surface objects to capture first")
+            self.report({"ERROR"}, translate("Select surface objects for the rig reference first" if for_rig else "Select the surface objects to capture first"))
             return {"CANCELLED"}
         def apply():
             try:
@@ -1446,7 +1454,7 @@ class LF_OT_read_rig(bpy.types.Operator):
             rig_edit.copy_reference(collection.lichtfeld_rig_reference, s.rig_reference)
             s.rig_parameter_source = collection
         except (ValueError, TypeError, KeyError) as error:
-            self.report({"ERROR"}, "Invalid rig metadata: " + str(error))
+            self.report({"ERROR"}, translate("Invalid rig metadata: {detail}", detail=translate_error(error)))
             return {"CANCELLED"}
         return {"FINISHED"}
 
@@ -1493,11 +1501,11 @@ class LF_OT_inspect_camera(bpy.types.Operator):
     def execute(self, context):
         candidates = [obj for obj in context.view_layer.objects if obj.name == self.camera_name and obj.type == 'CAMERA']
         if len(candidates) > 1:
-            self.report({'ERROR'}, 'Several linked cameras share this name; select the intended camera in the Outliner')
+            self.report({'ERROR'}, translate('Several linked cameras share this name; select the intended camera in the Outliner'))
             return {'CANCELLED'}
         camera = candidates[0] if candidates else None
         if camera is None:
-            self.report({'ERROR'}, 'Camera is not in this view layer; enable its collection in the Outliner')
+            self.report({'ERROR'}, translate('Camera is not in this view layer; enable its collection in the Outliner'))
             return {'CANCELLED'}
         for obj in context.selected_objects:
             obj.select_set(False)
@@ -1515,7 +1523,7 @@ class LF_OT_notice(bpy.types.Operator):
     message: StringProperty()
 
     def execute(self, context):
-        self.report({self.level}, self.message)
+        self.report({self.level}, translate(self.message))
         return {"FINISHED"}
 
 
@@ -1584,13 +1592,13 @@ class LF_OT_start(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         if workflow.capture_only(context.scene.lichtfeld_training):
-            cls.poll_message_set("Use the dataset export action for this task")
+            cls.poll_message_set(translate("Use the dataset export action for this task"))
             return False
         if context.scene.lichtfeld_training.dataset_mode == "REUSE":
-            cls.poll_message_set("Use Train saved images from scratch for the selected dataset")
+            cls.poll_message_set(translate("Use Train saved images from scratch for the selected dataset"))
             return False
         if context.scene.lichtfeld_training.attached_session:
-            cls.poll_message_set("Disconnect the viewer before starting a new job in this scene")
+            cls.poll_message_set(translate("Disconnect the viewer before starting a new job in this scene"))
             return False
         if context.scene.lichtfeld_training.running:
             return False
@@ -1599,12 +1607,12 @@ class LF_OT_start(bpy.types.Operator):
             return False
         try:
             if not preferences(context).backend_path:
-                cls.poll_message_set("Choose the LichtFeld executable in the add-on preferences")
+                cls.poll_message_set(translate("Choose the LichtFeld executable in the add-on preferences"))
                 return False
             if context.scene.lichtfeld_training.operation_busy:
                 return False
             if not bpy.data.filepath or bpy.data.is_dirty:
-                cls.poll_message_set("Save the .blend before capture")
+                cls.poll_message_set(translate("Save the .blend before capture"))
                 return False
             if bpy.app.background:
                 cameras_for(context.scene.lichtfeld_training)
@@ -1616,10 +1624,10 @@ class LF_OT_start(bpy.types.Operator):
                 return True
             errors = preflight.issues(preflight.cached(context, preferences(context)))
             if errors:
-                cls.poll_message_set(errors[0])
+                cls.poll_message_set(translate(errors[0]))
             return not errors
         except ValueError as error:
-            cls.poll_message_set(str(error))
+            cls.poll_message_set(translate_error(error))
             return False
 
     @staticmethod
@@ -1630,16 +1638,16 @@ class LF_OT_start(bpy.types.Operator):
             if not bpy.data.filepath or bpy.data.is_dirty:
                 raise ValueError("Save the .blend first. Background capture uses that exact saved revision.")
             if capture["errors"]:
-                raise ValueError(" ".join(capture["errors"]))
+                raise ValueError(" ".join(translate(message) for message in capture["errors"]))
             if not export_directory and not settings.refine_start < settings.refine_end:
-                raise ValueError("Refinement start must be before its end")
+                raise ValueError("Refinement start must be before its end.")
             if not export_directory and settings.growth_end > settings.refine_end:
                 raise ValueError("Growth end must be at or before refinement end")
             errors = training_options.validate(settings.strategy, training_options.optimizer_values(settings))
             if errors and not export_directory:
-                raise ValueError(" ".join(errors))
+                raise ValueError(" ".join(translate(message) for message in errors))
             if not export_directory and settings.use_normal_loss and not settings.normal_start_fraction < settings.normal_end_fraction:
-                raise ValueError("Normal supervision start must be before its end")
+                raise ValueError("Normal supervision start must be before its end.")
             job = capture_job(context, capture, sequence=workflow.capture_sequence(settings),
                               export_only=bool(export_directory))
             root = Path(job["root"])
@@ -1660,7 +1668,7 @@ class LF_OT_start(bpy.types.Operator):
             settings.running = True
             settings.status = "Preparing capture"
             if job.get("animation"):
-                settings.detail = f'Preparing {len(job["animation"]["frames"])} frames'
+                settings.detail = translate("Preparing {count} frames", count=len(job["animation"]["frames"]))
             else:
                 settings.detail = "Capture and export only; no trainer will be started" if export_directory else "LichtFeld runs without opening its window"
             settings.progress = 0
@@ -1668,8 +1676,8 @@ class LF_OT_start(bpy.types.Operator):
                   "LichtFeld: capture and training started in the background", flush=True)
             return {"FINISHED"}
         except Exception as error:
-            ui_runtime.fail(context.scene, str(error))
-            ui_runtime.report_notice('ERROR', str(error))
+            ui_runtime.fail(context.scene, error_message(error))
+            ui_runtime.report_notice('ERROR', error_message(error))
             return {"CANCELLED"}
 
 
@@ -1681,7 +1689,7 @@ class LF_OT_start(bpy.types.Operator):
         # RNA inputs now; queued work must not retain or dereference `self`.
         export_directory = bpy.path.abspath(self.directory) if capture_only and self.directory else ""
         if capture_only and not export_directory:
-            self.report({'ERROR'}, 'Choose a destination folder')
+            self.report({'ERROR'}, translate('Choose a destination folder'))
             return {'CANCELLED'}
         work = preflight.collect(context, capture_only=capture_only)
         initial = preflight.signature(context)
@@ -1729,8 +1737,8 @@ class LF_OT_start(bpy.types.Operator):
                     pass
                 return {"CANCELLED"} if settings.detail and not settings.running else {"FINISHED"}
             except Exception as error:
-                ui_runtime.fail(scene, str(error))
-                self.report({"ERROR"}, str(error))
+                ui_runtime.fail(scene, error_message(error))
+                self.report({"ERROR"}, translate_error(error))
                 return {"CANCELLED"}
         settings.operation_busy = True
         settings.status = "Checking capture"
@@ -1758,16 +1766,16 @@ class LF_OT_export_dataset(bpy.types.Operator):
         if s.running or s.operation_busy or s.attached_session:
             return False
         if issue := preflight.camera_setup_issue(s):
-            cls.poll_message_set(issue)
+            cls.poll_message_set(translate(issue))
             return False
         if not bpy.data.filepath or bpy.data.is_dirty:
-            cls.poll_message_set("Save the .blend before exporting its exact saved revision")
+            cls.poll_message_set(translate("Save the .blend before exporting its exact saved revision"))
             return False
         if bpy.app.background or not capture_setup_visible(context):
             return True
         errors = preflight.issues(preflight.cached(context, preferences(context), capture_only=True))
         if errors:
-            cls.poll_message_set(errors[0])
+            cls.poll_message_set(translate(errors[0]))
         return not errors
 
     def invoke(self, context, event):
@@ -1789,7 +1797,7 @@ class LF_OT_command(bpy.types.Operator):
             current.reader.commands.put(self.action)
             return {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, translate_error(error))
             return {"CANCELLED"}
 
 
@@ -1892,7 +1900,7 @@ class LF_OT_import(bpy.types.Operator):
 
     def execute(self, context):
         if not allowed(context, "import_best"):
-            self.report({"ERROR"}, "Wait for a saved model and for the current import to finish")
+            self.report({"ERROR"}, translate("Wait for a saved model and for the current import to finish"))
             return {"CANCELLED"}
         current = ui_runtime.binding(context.scene)
         if current:
@@ -1956,13 +1964,18 @@ class LF_OT_inspect_dataset(bpy.types.Operator):
                 return
             original, previous, dataset, manifest = value
             coverage = manifest.get("foreground_fraction")
-            s.dataset_coverage = (f"Subject: {coverage:.0%} of image pixels" + (" - consider a closer rig" if coverage < .08 else "")
-                                  if coverage is not None else "No saved foreground coverage")
-            s.dataset_summary = f"{manifest['views']} saved views · {Path(original.get('source_file', '')).name}"
+            if coverage is None:
+                s.dataset_coverage = "No saved foreground coverage"
+            else:
+                message = ("Subject: {coverage:.0%} of image pixels. Consider moving the rig closer."
+                           if coverage < .08 else "Subject: {coverage:.0%} of image pixels")
+                s.dataset_coverage = translate(message, coverage=coverage)
+            s.dataset_summary = translate("Saved views: {count:,} · {name}", count=manifest["views"],
+                                          name=Path(original.get("source_file", "")).name)
         def fail(error):
             current = bpy.path.abspath(s.dataset_job_directory) if s.dataset_job_directory else s.job_directory
             if current == directory:
-                s.dataset_summary = str(error)
+                s.dataset_summary = translate(error)
         ui_runtime.submit(lambda: jobs.captured_dataset(directory), done, fail)
         return {"FINISHED"}
 
@@ -1985,7 +1998,7 @@ class LF_OT_restart(bpy.types.Operator):
         jobs_directory = preflight.jobs_folder(prefs)
         options = training_settings(s)
         if not directory or not backend:
-            self.report({"ERROR"}, "Choose a saved dataset job and configure LichtFeld in Settings")
+            self.report({"ERROR"}, translate("Choose a saved dataset job and configure LichtFeld in Settings"))
             return {"CANCELLED"}
         s.operation_busy = True
         def work():
@@ -2007,8 +2020,8 @@ class LF_OT_restart(bpy.types.Operator):
                                   failure=lambda error: ui_runtime.report_notice("WARNING", error))
         def failed(error):
             s.operation_busy = False
-            s.dataset_summary = str(error)
-            ui_runtime.report_notice("ERROR", error)
+            s.dataset_summary = translate(error)
+            ui_runtime.report_notice("ERROR", s.dataset_summary)
         ui_runtime.submit(work, done, failed)
         return {"FINISHED"}
 
@@ -2031,7 +2044,7 @@ class LF_OT_import_animation(bpy.types.Operator):
             obj = animation_preview.add_to_scene(context.scene, context.scene.lichtfeld_training.job_directory,
                                                  ui_runtime.peek(context.scene).status["job"])
         except (OSError, ValueError, RuntimeError) as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, translate_error(error))
             return {"CANCELLED"}
         animation_preview.stop(context.scene)
         context.view_layer.objects.active = obj
@@ -2146,19 +2159,20 @@ class LF_OT_resume(bpy.types.Operator):
         job = self.saved_status(context).get('job', {})
         interval = job.get('eval_interval')
         if interval is not None:
-            action = "Save and evaluate" if job.get("enable_eval", True) else "Save checkpoints"
-            self.layout.label(text=f"{action} every {interval:,} steps")
+            label = ("Save and evaluate every {interval:,} steps" if job.get("enable_eval", True)
+                     else "Save checkpoints every {interval:,} steps")
+            self.layout.label(text=translate(label, interval=interval), translate=False)
         self.layout.label(text="Saved training and preview settings are retained.")
 
     def execute(self, context):
         scene = context.scene
         settings = scene.lichtfeld_training
         if not allowed(context, "continue"):
-            self.report({"ERROR"}, "A finished job with a saved checkpoint is required")
+            self.report({"ERROR"}, translate("A finished job with a saved checkpoint is required"))
             return {"CANCELLED"}
         prefs = preferences(context)
         if not prefs.backend_path.strip():
-            self.report({"ERROR"}, "Choose the LichtFeld executable in Settings before continuing")
+            self.report({"ERROR"}, translate("Choose the LichtFeld executable in Settings before continuing"))
             return {"CANCELLED"}
         backend = bpy.path.abspath(prefs.backend_path)
         connection_directory = preflight.connection_folder(prefs)
@@ -2181,7 +2195,7 @@ class LF_OT_resume(bpy.types.Operator):
             settings.running = True
         def failed(error):
             settings.operation_busy = False
-            ui_runtime.report_notice('ERROR', 'Could not continue training: ' + error)
+            ui_runtime.report_notice('ERROR', translate('Could not continue training: {detail}', detail=translate(error)))
         ui_runtime.submit(work, done, failed)
         return {"FINISHED"}
 
@@ -2203,10 +2217,10 @@ class LF_OT_setup_view(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return {'NEW': 'Return to capture or saved-image setup; your current settings are retained',
+        return translate_tip({'NEW': 'Return to capture or saved-image setup; your current settings are retained',
                 'OPEN': 'Choose a saved training job to reopen; capture settings are retained',
                 'CONNECT': 'Find active trainers for read-only viewing; this does not start or stop training',
-                'EXPORT': 'Prepare a dataset with Blender without starting training or requiring LichtFeld Studio'}.get(properties.mode, cls.bl_description)
+                'EXPORT': 'Prepare a dataset with Blender without starting training or requiring LichtFeld Studio'}.get(properties.mode, cls.bl_description))
 
     def execute(self, context):
         settings = context.scene.lichtfeld_training
@@ -2235,11 +2249,11 @@ class LF_OT_attach_session(bpy.types.Operator):
     def execute(self, context):
         settings = context.scene.lichtfeld_training
         if settings.running or settings.operation_busy or settings.importing:
-            self.report({"ERROR"}, "Finish this scene's current job before connecting another trainer")
+            self.report({"ERROR"}, translate("Finish this scene's current job before connecting another trainer"))
             return {"CANCELLED"}
         session = next((item for item in _sessions if item["id"] == settings.discovered_session), None)
         if not session:
-            self.report({"ERROR"}, "Refresh trainers and choose a session")
+            self.report({"ERROR"}, translate("Refresh trainers and choose a session"))
             return {"CANCELLED"}
         if settings.job_directory:
             settings.previous_job = settings.job_directory
@@ -2324,7 +2338,7 @@ class LF_OT_previous_job(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return translate("Try to reconnect to the saved job without starting another trainer"
+        return translate_tip("Try to reconnect to the saved job without starting another trainer"
                          if properties.retry else cls.bl_description)
 
     @classmethod
@@ -2356,16 +2370,25 @@ class LF_OT_folder(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         current = ui_runtime.peek(scene)
-        path = (current.status.get("export_directory", "") if current else "") if self.dataset else scene.lichtfeld_training.job_directory
-        label = "dataset folder" if self.dataset else "job folder"
+        status = current.status if current else {}
         if self.partial:
-            model = current.status.get("partial_model") if current else None
+            model = status.get("partial_model")
             path = str(Path(model).parent) if model else ""
-            label = "partial PLY folder"
+            unavailable = "The partial PLY folder is not available yet"
+            failure = "Could not open partial PLY folder: {detail}"
+        elif self.dataset:
+            path = status.get("export_directory", "")
+            unavailable = "The dataset folder is not available yet"
+            failure = "Could not open dataset folder: {detail}"
+        else:
+            path = scene.lichtfeld_training.job_directory
+            unavailable = "The job folder is not available yet"
+            failure = "Could not open job folder: {detail}"
         if not path:
-            self.report({"WARNING"}, "The " + label + " is not available yet")
+            self.report({"WARNING"}, translate(unavailable))
             return {"CANCELLED"}
-        ui_runtime.submit(lambda: jobs.open_folder(path), failure=lambda error: ui_runtime.report_notice("WARNING", "Could not open " + label + ": " + str(error)))
+        ui_runtime.submit(lambda: jobs.open_folder(path), failure=lambda error: ui_runtime.report_notice(
+            "WARNING", translate(failure, detail=translate(error))))
         return {"FINISHED"}
 
 
@@ -2408,7 +2431,7 @@ class LF_OT_load_job(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         if scene.lichtfeld_training.running or scene.lichtfeld_training.operation_busy:
-            self.report({"ERROR"}, "Wait for the active job before opening another")
+            self.report({"ERROR"}, translate("Wait for the active job before opening another"))
             return {"CANCELLED"}
         reconnect_local_job(scene, self.filepath, notify=True)
         return {"FINISHED"}
@@ -2494,7 +2517,7 @@ class LF_OT_color_view(bpy.types.Operator):
             return {"FINISHED"}
         settings = scene.lichtfeld_training
         if not settings.result_object or settings.operation_busy:
-            self.report({"WARNING"}, "Wait for the requested scene operation to finish")
+            self.report({"WARNING"}, translate("Wait for the requested scene operation to finish"))
             return {"CANCELLED"}
         settings.operation_busy = True
         window, area = context.window, context.area
@@ -2558,40 +2581,44 @@ def draw_training_controls(setup, settings, wrapped):
     if temporal and settings.auto_temporal_steps:
         try:
             frames = frame_numbers(*capture_range(settings.id_data, settings))
-            box.label(text=f"Steps: {temporal_step_budget(len(frames)):,} · {len(frames):,} captured frames")
+            box.label(text=translate("Steps: {steps:,} · {frames:,} captured frames", steps=temporal_step_budget(len(frames)), frames=len(frames)), translate=False)
         except ValueError as error:
-            box.label(text=str(error), icon="ERROR")
+            box.label(text=translate_error(error), translate=False, icon="ERROR")
     else:
-        box.prop(settings, "iterations", text="Steps")
-    box.prop(settings, "max_points", text="Gaussians")
+        box.prop(settings, "iterations", text="Steps", text_ctxt=UI_CONTEXT)
+    box.prop(settings, "max_points", text="Gaussians", text_ctxt=UI_CONTEXT)
     box.prop(settings, "sh_degree", text="SH degree")
     method = settings.bl_rna.properties['strategy'].enum_items[settings.strategy].name
     if settings.strategy != 'mrnf':
-        box.label(text='Method: ' + method)
+        box.label(text=translate("Method: {name}", name=method), translate=False)
     if settings.use_depth_loss or settings.use_normal_loss:
-        box.label(text='Maps: ' + ' + '.join(name for name, enabled in
-                  (('Depth', settings.use_depth_loss), ('Normals', settings.use_normal_loss)) if enabled))
-        for name, enabled, weight in (('Depth', settings.use_depth_loss, settings.depth_loss_weight),
-                                      ('Normals', settings.use_normal_loss, settings.normal_loss_weight)):
-            if enabled:
-                box.label(text=f'{name} loss: {weight:g}' if weight > 0 else f'{name}: maps only')
+        maps = [(translate(name, context=context), weight)
+                for name, context, enabled, weight in (
+                    ('Depth', None, settings.use_depth_loss, settings.depth_loss_weight),
+                    ('Normals', UI_CONTEXT, settings.use_normal_loss, settings.normal_loss_weight))
+                if enabled]
+        box.label(text=translate("Maps: {maps}", maps=" + ".join(name for name, _ in maps)), translate=False)
+        for name, weight in maps:
+            label = "{name} loss: {weight:g}" if weight > 0 else "{name}: maps only"
+            box.label(text=translate(label, name=name, weight=weight), translate=False)
     if settings.optimizer_file:
-        wrapped(box, 'Optimizer JSON: ' + Path(settings.optimizer_file).name)
+        wrapped(box, translate("Optimizer JSON: {filename}", filename=Path(settings.optimizer_file).name))
     if settings.keep_all_checkpoints:
         box.label(text='Keep all checkpoints enabled')
     if settings.mask_mode != 'AUTO':
-        box.label(text='Foreground mask: ' + settings.bl_rna.properties['mask_mode'].enum_items[settings.mask_mode].name)
-    appearance = [settings.bl_rna.properties[name].name for name in
+        mode = settings.bl_rna.properties['mask_mode'].enum_items[settings.mask_mode].name
+        box.label(text=translate("Foreground mask: {mode}", mode=translate(mode, context=UI_CONTEXT)), translate=False)
+    appearance = [translate(settings.bl_rna.properties[name].name) for name in
                   ('use_exposure_correction', 'use_ppisp', 'use_bilateral_grid') if getattr(settings, name)]
     if appearance:
-        wrapped(box, 'Appearance: ' + ', '.join(appearance))
+        wrapped(box, translate("Appearance: {options}", options=", ".join(appearance)))
     advanced = draw_disclosure(box, "training_advanced", "Advanced")
     if advanced is not None:
         box = advanced
-        box.prop(settings, "strategy", text="Method")
+        box.prop(settings, "strategy", text="Method", text_ctxt=UI_CONTEXT)
         row = box.row(align=True)
         row.prop(settings, "use_depth_loss", text="Depth")
-        row.prop(settings, "use_normal_loss", text="Normals")
+        row.prop(settings, "use_normal_loss", text="Normals", text_ctxt=UI_CONTEXT)
         if settings.use_depth_loss:
             box.prop(settings, "depth_loss_weight")
         if settings.use_normal_loss:
@@ -2617,7 +2644,7 @@ def draw_training_controls(setup, settings, wrapped):
         box.prop(settings, "animation_live_preview")
         if not settings.animation_live_preview:
             return
-    box.prop(settings, "preview_mode", text="Updates")
+    box.prop(settings, "preview_mode", text="Updates", text_ctxt=UI_CONTEXT)
     if settings.preview_mode == "PERIODIC":
         box.prop(settings, "preview_seconds", text="Minimum interval (s)")
     box.prop(settings, "full_preview")
@@ -2635,22 +2662,22 @@ def draw_capture_format(box, scene, settings, wrapped):
     row.operator('lichtfeld.render_settings', text='Output settings…').section = 'OUTPUT'
     presets = draw_disclosure(box, 'format_presets_open', 'Size presets')
     if presets is not None:
-        presets.prop(settings, 'capture_aspect', text='Aspect')
+        presets.prop(settings, 'capture_aspect', text='Aspect', text_ctxt=UI_CONTEXT)
         presets.prop(settings, 'capture_orientation', text='Layout', text_ctxt=UI_CONTEXT)
         presets.prop(settings, 'resolution', text='Longest side')
         presets.operator('lichtfeld.apply_capture_format')
     try:
         value = capture_settings.format_for(scene, settings)
-        box.label(text=f"Output: {value['width']} × {value['height']} px")
+        box.label(text=translate("Output: {width} × {height} px", width=value["width"], height=value["height"]), translate=False)
         if value['pixel_aspect_x'] != value['pixel_aspect_y']:
-            box.label(text=f"Pixel aspect: {value['pixel_aspect_x']:.3g}:{value['pixel_aspect_y']:.3g}")
+            box.label(text=translate("Pixel aspect: {x:.3g}:{y:.3g}", x=value["pixel_aspect_x"], y=value["pixel_aspect_y"]), translate=False)
     except ValueError as error:
-        wrapped(box, str(error))
+        wrapped(box, error_message(error))
 
 
 def draw_capture_overrides(box, settings, wrapped):
     enabled = any((settings.override_optics, settings.override_shift, settings.override_clipping))
-    content = draw_disclosure(box, 'camera_overrides_open', 'Camera overrides' + (' · active' if enabled else ''))
+    content = draw_disclosure(box, 'camera_overrides_open', 'Camera overrides · active' if enabled else 'Camera overrides')
     if content is None:
         return
     col = content.column(align=True)
@@ -2686,22 +2713,22 @@ def draw_capture_reference(box, rig):
     """Show the applied reference, not unapplied generator controls."""
     reference = rig.lichtfeld_rig_reference
     if reference.mode == 'UNSET':
-        subject = 'Existing camera poses'
+        subject = translate('Existing camera poses')
     elif reference.mode == 'COLLECTION':
-        subject = reference.collection.name if reference.collection else 'Missing reference collection'
+        subject = reference.collection.name if reference.collection else translate('Missing reference collection')
     elif reference.mode == 'SCENE':
-        subject = 'Entire scene'
+        subject = translate('Entire scene')
     else:
         entry = reference.objects[0] if reference.objects else None
-        subject = (entry.object.name if entry.object else 'Missing: ' + entry.name) if entry else 'No reference objects'
+        subject = (entry.object.name if entry.object else translate('Missing: {name}', name=entry.name)) if entry else translate('No reference objects')
         if len(reference.objects) > 1:
             subject += f' (+{len(reference.objects)-1:,})'
-    box.label(text='Rig reference: ' + subject, icon='BLANK1')
+    box.label(text=translate("Rig reference: {name}", name=subject), translate=False, icon='BLANK1')
 
 
 
 def draw_capture_sources(box, context, settings):
-    box.prop(settings, "scope", text="Content")
+    box.prop(settings, "scope", text="Content", text_ctxt=UI_CONTEXT)
     if settings.scope == "COLLECTION":
         box.prop(settings, "source_collection", text="")
     elif settings.scope == "SELECTION":
@@ -2709,11 +2736,11 @@ def draw_capture_sources(box, context, settings):
     box.prop(settings, "capture_region_object")
     if not settings.capture_region_object:
         box.operator("lichtfeld.create_capture_region")
-    box.prop(settings, "capture_timing")
+    box.prop(settings, "capture_timing", text="Frames", text_ctxt=UI_CONTEXT)
     if workflow.capture_sequence(settings):
         box.prop(settings, "animation_range")
         if settings.animation_range == 'CUSTOM':
-            box.prop(settings, "animation_start")
+            box.prop(settings, "animation_start", text="Start", text_ctxt=UI_CONTEXT)
             box.prop(settings, "animation_end")
         box.prop(settings, "animation_step")
         if not workflow.capture_only(settings):
@@ -2734,7 +2761,7 @@ def draw_rig_actions(layout, settings, pending, *, edit=False):
             not rig or edit or managed and (pending or settings.rig_mode == 'PATH')):
         row.operator('lichtfeld.create_rig', text='Apply to current rig' if managed and edit else 'Apply rig changes' if managed else 'Create camera rig')
         if managed and pending:
-            row.operator('lichtfeld.read_rig', text='Revert', icon='LOOP_BACK')
+            row.operator('lichtfeld.read_rig', text='Revert', text_ctxt=UI_CONTEXT, icon='LOOP_BACK')
     if managed and not pending and settings.rig_parameter_source == rig and settings.rig_mode in rig_edit.RADIAL_MODES and not rig_edit.radial_panorama(settings):
         row.operator('lichtfeld.live_rig', text='Edit live')
     if managed and edit:
@@ -2803,7 +2830,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     if show_recovery:
         box.operator('lichtfeld.capture_collection_entry', text='Include edited rig').use_edited = True
     if settings.capture_collections and collection_count:
-        box.label(text='Checking cameras…' if ready.get('checking') else f"{len(ready['cameras']):,} capture cameras",
+        box.label(text='Checking cameras…' if ready.get('checking') else translate("Capture cameras: {count}", count=f'{len(ready["cameras"]):,}'),
                   icon='BLANK1')
     if rig:
         status = ('Updating setup…' if settings.operation_busy else
@@ -2811,10 +2838,10 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                   'Rig/framing changes need Apply' if rig_changed else '')
         if status or not settings.capture_collections:
             box.label(text=status or ('Checking cameras…' if ready.get('checking') else
-                      f"{len(ready['cameras']):,} capture cameras"), icon='BLANK1')
+                      translate("Capture cameras: {count}", count=f'{len(ready["cameras"]):,}')), icon='BLANK1')
         additional = len(ready['cameras']) - ready.get('generated_cameras', 0)
         if managed and not settings.capture_collections and additional > 0:
-            box.label(text=f"{ready.get('generated_cameras', 0):,} generated · {additional:,} additional", icon='BLANK1')
+            box.label(text=translate("{generated:,} generated · {additional:,} additional", generated=ready.get("generated_cameras", 0), additional=additional), translate=False, icon='BLANK1')
         if managed and not unloaded:
             draw_capture_reference(box, rig)
         title = 'Rig settings' if managed else 'Create a rig'
@@ -2832,16 +2859,16 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     elif reference.mode == 'OBJECTS':
         if reference.objects:
             entry = reference.objects[0]
-            name = entry.object.name if entry.object else 'Missing: ' + entry.name
-            box.label(text=name + (f' (+{len(reference.objects)-1:,})' if len(reference.objects) > 1 else ''))
+            name = entry.object.name if entry.object else translate('Missing: {name}', name=entry.name)
+            box.label(text=name + (f' (+{len(reference.objects)-1:,})' if len(reference.objects) > 1 else ''), translate=False)
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')
-    box.prop(settings, 'rig_mode', text='Shape')
+    box.prop(settings, 'rig_mode', text='Shape', text_ctxt=UI_CONTEXT)
     if settings.rig_mode in rig_edit.RADIAL_MODES:
         box.prop(settings, 'rig_radial_orientation')
     if settings.rig_mode == 'PATH':
-        box.prop(settings, 'rig_curve', text='Curve')
+        box.prop(settings, 'rig_curve', text='Curve', text_ctxt=UI_CONTEXT)
         box.operator('lichtfeld.create_path_guide', text='Create path guide…')
         if settings.rig_path_sampling == 'POINTS' and settings.rig_curve and settings.rig_curve.get('lichtfeld_station_floor'):
             box.operator('lichtfeld.propose_floor_stations', text='Update floor stations…').refresh = True
@@ -2855,7 +2882,9 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         rig_field('rig_path_sampling', 'Sampling')
     if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution == 'SURFACE') and not (
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
-        box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
+        station_count = rig_edit.panorama_stations(settings)
+        box.prop(settings, 'views', text='Stations' if station_count else 'Camera count',
+                 text_ctxt=UI_CONTEXT if station_count else '')
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
         rig_field('rig_path_spacing', 'Spacing')
     if settings.rig_mode not in {'PATH', 'MESH'}:
@@ -2876,18 +2905,20 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                     rig_geometry.distance_layer_ratios(layers, settings.rig_nearest_percent,
                                                        settings.rig_layer_spacing or ' ')
                 except ValueError as error:
-                    wrapped(box, str(error))
+                    wrapped(box, translate_error(error))
             else:
                 rig_field('rig_nearest_percent', 'Near radius')
             rig_field('rig_inner_weight', 'Inner weight')
             try:
                 counts = rig_geometry.distance_layer_counts(settings.views, settings.rig_distance_layers,
                                                             settings.rig_inner_weight)
-            except ValueError:
-                wrapped(box, 'Use at least four cameras per layer.')
+            except ValueError as error:
+                wrapped(box, translate_error(error))
             else:
-                counts_text = ' / '.join(map(str, counts)) if len(counts) <= 8 else f'{counts[0]} / ... / {counts[-1]} ({len(counts)} layers)'
-                wrapped(box, f'Views outer to inner: {counts_text}')
+                counts_text = (' / '.join(map(str, counts)) if len(counts) <= 8
+                               else translate("{outer} / … / {inner} ({layers} layers)",
+                                              outer=counts[0], inner=counts[-1], layers=len(counts)))
+                wrapped(box, translate("Views outer to inner: {counts}", counts=counts_text))
         if managed and settings.rig_parameter_source == rig:
             radius = rig.get('lichtfeld_generated_radius')
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:
@@ -2899,15 +2930,15 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                     inner = bpy.utils.units.to_string(
                         units.system, 'LENGTH', radius * inner_ratio * (units.scale_length if units.system != 'NONE' else 1),
                         precision=_RIG_LENGTH_PRECISION)
-                    box.label(text=f'Last outer / inner: {distance.rstrip()} / {inner.rstrip()}')
+                    box.label(text=translate("Last outer / inner: {outer} / {inner}", outer=distance.rstrip(), inner=inner.rstrip()), translate=False)
                     if radius * inner_ratio < rig.get('lichtfeld_reference_radius', 0):
                         wrapped(box, 'Inner cameras may enter the subject bounds.')
                 else:
-                    box.label(text=f'Last distance: {distance.rstrip()}')
+                    box.label(text=translate("Last distance: {distance}", distance=distance.rstrip()), translate=False)
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
-        rig_field('rig_orientation', 'Orientation')
+        rig_field('rig_orientation', 'Orientation of views')
         if settings.rig_orientation == 'TANGENT' or settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame == 'PATH':
             box.prop(settings, 'rig_path_reverse', text='Look backward')
         if settings.rig_path_sampling != 'POINTS' or settings.rig_path_link:
@@ -2916,7 +2947,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.label(text='Reshape curve: Apply')
     elif settings.rig_mode == 'MESH':
         grid = settings.rig_mesh_distribution == 'GRID'
-        box.prop(settings, 'rig_mesh', text='Guide' if grid else 'Placement mesh')
+        box.prop(settings, 'rig_mesh', text='Guide' if grid else 'Placement mesh', text_ctxt=UI_CONTEXT if grid else '')
         box.prop(settings, 'rig_mesh_distribution')
         if grid:
             if not settings.rig_mesh:
@@ -2929,9 +2960,9 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             count = settings.rig_grid_rows * settings.rig_grid_columns
             row = box.row()
             row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
-            row.label(text=f'{settings.rig_grid_rows:,} × {settings.rig_grid_columns:,} = {count:,} cameras')
+            row.label(text=translate("{rows:,} × {columns:,} = {count:,} cameras", rows=settings.rig_grid_rows, columns=settings.rig_grid_columns, count=count), translate=False)
             if row.alert:
-                box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
+                box.label(text=translate("Use {minimum}–{maximum:,} cameras", minimum=rig_mesh.MIN_GRID_VIEWS, maximum=rig_mesh.MAX_GRID_VIEWS), translate=False)
         else:
             box.prop(settings, 'rig_mesh_orientation')
             rig_field('rig_mesh_offset', 'Surface offset')
@@ -2941,7 +2972,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_station_shape')
         box.prop(settings, 'rig_station_views', text='Views/row' if settings.rig_station_shape == 'GRID' else 'Views/station')
         if settings.rig_station_shape in {'BAND', 'GRID', 'ELEVATION'}:
-            box.prop(settings, 'rig_station_sweep', text='Sweep')
+            box.prop(settings, 'rig_station_sweep', text='Sweep', text_ctxt=UI_CONTEXT)
         if settings.rig_station_shape == 'GRID':
             box.prop(settings, 'rig_station_rows')
         if settings.rig_station_shape in {'GRID', 'ELEVATION'}:
@@ -2949,16 +2980,17 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.prop(settings, 'rig_station_max', text='Max elevation')
         station_views = rig_geometry.station_view_count(settings.rig_station_views, settings.rig_station_shape, settings.rig_station_rows)
         if settings.rig_mode != 'PATH' or settings.rig_path_sampling == 'COUNT':
-            box.label(text=f'{settings.views:,} stations × {station_views:,} = {settings.views*station_views:,} cameras')
+            box.label(text=translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                     stations=settings.views, views=station_views, cameras=settings.views * station_views), translate=False)
             if settings.rig_station_shape in {'BAND', 'GRID'}:
                 box.operator('lichtfeld.panorama_density')
         elif settings.rig_path_sampling == 'POINTS' and settings.rig_curve:
             count = sum(len(spline.points) for spline in settings.rig_curve.data.splines)
-            station_label = 'station' if count == 1 else 'stations'
-            box.label(text=f'{count:,} {station_label} × {station_views:,} = {count*station_views:,} cameras')
+            box.label(text=translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                     stations=count, views=station_views, cameras=count * station_views), translate=False)
             requested = settings.rig_curve.get('lichtfeld_floor_station_count', 0)
             if requested and count < requested:
-                box.label(text=f'{count:,} of {requested:,} requested stations')
+                box.label(text=translate("{count:,} of {requested:,} requested stations", count=count, requested=requested), translate=False)
             elif count == 1:
                 wrapped(box, 'All views share one position. Update floor stations to add viewpoints.')
         else:
@@ -2991,7 +3023,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_position_variation')
         box.prop(settings, 'rig_rotation_variation')
         if settings.rig_position_variation or settings.rig_rotation_variation:
-            box.prop(settings, 'rig_variation_seed', text='Seed')
+            box.prop(settings, 'rig_variation_seed', text='Seed', text_ctxt=UI_CONTEXT)
         box = outer
     if managed:
         wrapped(box, 'Create a separate rig from these settings. Add it to Capture sets when ready.')
@@ -3009,9 +3041,9 @@ def draw_capture_options(box, context, settings, capture_only, wrapped):
     if settings.use_depth_loss and settings.depth_loss_weight > 0:
         box.label(text="Points: rendered views (depth)")
     else:
-        box.prop(settings, "seed_method", text="Points")
+        box.prop(settings, "seed_method", text="Points", text_ctxt=UI_CONTEXT)
     if details is not None:
-        details.label(text='View Layer: ' + context.view_layer.name)
+        details.label(text=translate("View Layer: {name}", name=context.view_layer.name), translate=False)
         details.prop(settings, "seed_points")
         mask_options = details.column(align=True)
         mask_options.use_property_split = False
@@ -3156,7 +3188,9 @@ def draw_training(self, context):
         setup.prop(settings, 'quality', text='Preset')
         preset = settings.get('quality_preset')
         if preset and settings.quality == 'CUSTOM':
-            setup.label(text=f'{preset.title()} · modified')
+            option = settings.bl_rna.properties["quality"].enum_items.get(preset)
+            if option:
+                setup.label(text=translate("{preset} · modified", preset=translate(option.name)), translate=False)
     if settings.previous_job and (not settings.retry_job_file or
             Path(bpy.path.abspath(settings.previous_job)) != Path(settings.retry_job_file).parent):
         back = setup.row()
@@ -3225,8 +3259,8 @@ def draw_training(self, context):
             start.label(text='Poses not checked yet', icon='BLANK1')
         else:
             repeats = len(report['repeats'])
-            start.label(text=f"{repeats:,} repeated {'pose' if repeats == 1 else 'poses'} (last check)",
-                        icon='BLANK1')
+            start.label(text=translate("Repeated poses (last check): {count:,}", count=repeats),
+                        translate=False, icon='BLANK1')
     covered = set(preflight.save_issues()) if not backend_required else set()
     if backend_required:
         covered.add(installation.get('message', 'Choose your LichtFeld Studio installation.'))
@@ -3242,7 +3276,7 @@ def draw_training(self, context):
         if ready['environment'].get('folder_details'):
             wrapped(box, ready['environment']['folder_details'])
         if len(other_errors) > 5:
-            wrapped(box, f'{len(other_errors)-5:,} more issues; resolve the listed issues first.')
+            wrapped(box, translate("More issues: {count:,}. Resolve the listed issues first.", count=len(other_errors) - 5))
     draw_job_navigation(layout, settings)
 
 

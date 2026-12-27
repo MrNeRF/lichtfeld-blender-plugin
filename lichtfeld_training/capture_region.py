@@ -5,14 +5,20 @@
 import numpy as np
 
 
+if __package__:
+    from .ui_text import LocalizedValueError
+else:
+    from ui_text import LocalizedValueError
+
+
 def local_transform(shape, world_to_unit):
     if shape not in {"BOX", "ELLIPSOID"}:
-        raise ValueError("Unknown capture region shape")
+        raise LocalizedValueError("Unknown capture region shape")
     transform = np.asarray(world_to_unit, dtype=np.float64)
     if (transform.shape != (4, 4) or not np.isfinite(transform).all()
             or not np.array_equal(transform[3], [0, 0, 0, 1])
             or np.linalg.slogdet(transform[:3, :3])[0] == 0):
-        raise ValueError("Capture region needs finite, nonzero dimensions")
+        raise LocalizedValueError("Capture region needs finite, nonzero dimensions")
     return transform.astype(np.float32)
 
 
@@ -21,16 +27,16 @@ def region_spec(context, obj):
     from mathutils import Matrix
 
     if context.scene.objects.get(obj.name) != obj:
-        raise ValueError("Choose a Capture region Empty from this scene")
+        raise LocalizedValueError("Choose a Capture region Empty from this scene")
     evaluated = obj.evaluated_get(context.evaluated_depsgraph_get())
     shape = {"CUBE": "BOX", "SPHERE": "ELLIPSOID"}.get(evaluated.empty_display_type)
     if evaluated.type != 'EMPTY' or shape is None:
-        raise ValueError("Capture region requires a Cube or Sphere Empty")
+        raise LocalizedValueError("Capture region requires a Cube or Sphere Empty")
     world_from_unit = evaluated.matrix_world @ Matrix.Scale(evaluated.empty_display_size, 4)
     try:
         world_to_unit = [list(row) for row in world_from_unit.inverted()]
     except ValueError as exc:
-        raise ValueError("Capture region needs finite, nonzero dimensions") from exc
+        raise LocalizedValueError("Capture region needs finite, nonzero dimensions") from exc
     local_transform(shape, world_to_unit)
     return {"shape": shape, "world_to_unit": world_to_unit}
 
@@ -80,14 +86,20 @@ _CONVERTIBLE_TYPES = {"MESH", "CURVE", "SURFACE", "FONT", "META"}
 def check_instance_asset(collection, parent):
     """Require matching instance visibility before trusting viewport bounds."""
     if collection.hide_viewport != collection.hide_render:
-        raise ValueError(f"Instance {parent.name} has different viewport and render visibility in {collection.name}.")
+        raise LocalizedValueError(
+            "Instance {name} has different viewport and render visibility in {collection}.",
+            name=parent.name, collection=collection.name)
     if collection.hide_render:
         return
     for obj in collection.objects:
         if obj.hide_viewport != obj.hide_render:
-            raise ValueError(f"Instance {parent.name} has different viewport and render visibility on {obj.name}.")
+            raise LocalizedValueError(
+                "Instance {name} has different viewport and render visibility on {object}.",
+                name=parent.name, object=obj.name)
         if not obj.hide_render and obj.instance_type != "NONE":
-            raise ValueError(f"Instance {parent.name} contains nested instances. Realize it before capture.")
+            raise LocalizedValueError(
+                "Instance {name} contains nested instances. Realize it before capture.",
+                name=parent.name)
     for child in collection.children:
         check_instance_asset(child, parent)
 
@@ -175,7 +187,9 @@ def clip_capture_scene(context, shape, transform, sources):
         original = getattr(owner, field)
         if value != original:
             if not owner.id_data.is_editable or owner.is_property_readonly(field):
-                raise ValueError(f'Capture region cannot adjust {field} on linked data {owner.id_data.name}.')
+                raise LocalizedValueError(
+                    "Capture region cannot adjust {field} on linked data {name}.",
+                    field=field, name=owner.id_data.name)
             setattr(owner, field, value)
             viewport_settings.append((owner, field, original))
 
@@ -187,9 +201,13 @@ def clip_capture_scene(context, shape, transform, sources):
             if not modifier.show_render:
                 continue
             if modifier.type == "NODES" and uses_viewport_switch(modifier.node_group, set()):
-                raise ValueError(f"Capture region cannot clip {obj.name} using Geometry Nodes Is Viewport.")
+                raise LocalizedValueError(
+                    "Capture region cannot clip {name} using Geometry Nodes Is Viewport.",
+                    name=obj.name)
             if modifier.type == "PARTICLE_SYSTEM":
-                raise ValueError(f"Capture region cannot clip particle systems on {obj.name}. Realize them before capture.")
+                raise LocalizedValueError(
+                    "Capture region cannot clip particle systems on {name}. Realize them before capture.",
+                    name=obj.name)
 
     for layer in layers:
         for_evaluation(layer, 'hide_viewport', False)
@@ -230,7 +248,9 @@ def clip_capture_scene(context, shape, transform, sources):
         if geometry is None:
             continue
         if geometry.instance_references():
-            raise ValueError(f"Capture region requires realized geometry on {obj.name}.")
+            raise LocalizedValueError(
+                "Capture region requires realized geometry on {name}.",
+                name=obj.name)
         # Mesh conversion does not preserve these GeometrySet components.
         evaluated_components[obj] = [label for field, label in (
             ("curves", "curves"), ("pointcloud", "points"), ("volume", "volume"),
@@ -268,18 +288,26 @@ def clip_capture_scene(context, shape, transform, sources):
                 and (parent in evaluated_components or parent.type in {"CURVE", "SURFACE", "FONT", "META"})):
             continue
         if parent.type != "EMPTY" or parent.instance_type != "COLLECTION":
-            raise ValueError(f"Capture region requires realized geometry on {parent.name}.")
+            raise LocalizedValueError(
+                "Capture region requires realized geometry on {name}.",
+                name=parent.name)
         if instance.hide_render:
             continue
         if instance.type not in (_CONVERTIBLE_TYPES - {"META"}) or instance.modifiers:
-            raise ValueError(f"Capture region requires realized geometry on {parent.name}.")
+            raise LocalizedValueError(
+                "Capture region requires realized geometry on {name}.",
+                name=parent.name)
         bounds = crossing_bounds(instance, region_matrix @ entry.matrix_world)
         if bounds:
-            raise ValueError(f"Instance {parent.name} crosses the capture region. Realize it before capture.")
+            raise LocalizedValueError(
+                "Instance {name} crosses the capture region. Realize it before capture.",
+                name=parent.name)
         instance_bounds.setdefault(parent, set()).add(bounds is None)
     for parent, outside in instance_bounds.items():
         if len(outside) != 1:
-            raise ValueError(f"Instance {parent.name} spans the capture region. Realize it before capture.")
+            raise LocalizedValueError(
+                "Instance {name} spans the capture region. Realize it before capture.",
+                name=parent.name)
         if True in outside:
             replacements[parent] = None
 
@@ -314,10 +342,14 @@ def clip_capture_scene(context, shape, transform, sources):
 
         if unsupported := evaluated_components.get(obj):
             components = ", ".join(unsupported)
-            raise ValueError(f"Capture region cannot preserve {components} generated on {obj.name}. "
-                             "Convert the evaluated output to a mesh before capture.")
+            raise LocalizedValueError(
+                "Capture region cannot preserve {components} generated on {name}. "
+                "Convert the evaluated output to a mesh before capture.",
+                components=components, name=obj.name)
         if obj.type not in _CONVERTIBLE_TYPES:
-            raise ValueError(f"Capture region cannot clip {obj.name} ({obj.type}). Convert it to a mesh first.")
+            raise LocalizedValueError(
+                "Capture region cannot clip {name} ({type}). Convert it to a mesh first.",
+                name=obj.name, type=obj.type)
         mesh = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=graph)
         if hasattr(evaluated.data, "texspace_size"):
             # Freeze the original bounds used by Generated coordinates before
@@ -460,13 +492,19 @@ def clip_capture_scene(context, shape, transform, sources):
     # Keep the source IDs linked for depsgraph dependencies (rigs and constraints).
     visibility_fields = {"hide_render", "visible_camera"} if cycles else {"hide_render"}
     if blocked := next((obj for obj in replacements if animated_render_visibility(obj, visibility_fields)), None):
-        raise ValueError(f"Capture region cannot override animated render visibility on {blocked.name}.")
+        raise LocalizedValueError(
+            "Capture region cannot override animated render visibility on {name}.",
+            name=blocked.name)
     for obj, clipped in replacements.items():
         field = "visible_camera" if cycles and clipped is None else "hide_render"
         if not obj.is_editable or obj.is_property_readonly(field):
-            raise ValueError(f"Capture region cannot cut or hide linked object {obj.name}. Make it local first.")
+            raise LocalizedValueError(
+                "Capture region cannot cut or hide linked object {name}. Make it local first.",
+                name=obj.name)
         if (clipped is not None or obj in exteriors) and any(not collection.is_editable for collection in obj.users_collection):
-            raise ValueError(f"Capture region cannot replace {obj.name} in a linked collection. Make the collection local first.")
+            raise LocalizedValueError(
+                "Capture region cannot replace {name} in a linked collection. Make the collection local first.",
+                name=obj.name)
     for obj, clipped in replacements.items():
         if clipped is None and cycles:
             obj.visible_camera = False

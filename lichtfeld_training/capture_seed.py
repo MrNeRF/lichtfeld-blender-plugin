@@ -9,8 +9,10 @@ import zipfile
 import numpy as np
 if __package__:
     from .capture_settings import validate_view_count
+    from .ui_text import LocalizedValueError
 else:
     from capture_settings import validate_view_count
+    from ui_text import LocalizedValueError
 
 
 def view_budget(limit, views):
@@ -140,7 +142,9 @@ def load_view(output, index, limit):
             raise ValueError("Invalid initialization samples")
         return points, colors
     except (FileNotFoundError, zipfile.BadZipFile) as error:
-        raise ValueError(f"Visible-point samples for view {index + 1} are missing or incomplete. Existing rendered images are preserved.") from error
+        raise LocalizedValueError(
+            "Visible-point samples for view {view} are missing or incomplete. Existing rendered images are preserved.",
+            view=index + 1) from error
 
 
 def merge(views, limit):

@@ -13,6 +13,8 @@ import tempfile
 import threading
 import time
 
+from .ui_text import LocalizedMessage, LocalizedValueError, error_message
+
 
 PROJECT_IMPORT_CAPABILITIES = {b"visible-project-splats-v1"}
 CONNECT_CANCEL_TIMEOUT = 10
@@ -235,7 +237,10 @@ class Runtime:
                     snapshot = self.snapshot().get('account')
                     values = {'account': None} if action == 'connect' and cancel.is_set() and snapshot and snapshot.linking else {}
                     was_canceled = cancel.is_set() and (action != 'connect' or isinstance(error, InterruptedError))
-                    self.update(phase='canceled' if was_canceled else 'failed', message=str(error)[:700], details=str(error), **values)
+                    message = error_message(error)
+                    visible = message if isinstance(message, LocalizedMessage) else message[:700]
+                    self.update(phase='canceled' if was_canceled else 'failed',
+                                message=visible, details=str(error), **values)
 
     def _backend(self, arguments, log, cancel, timeout):
         """Supervise both capability probing and export on the worker thread."""
@@ -283,7 +288,9 @@ class Runtime:
                 with (project.parent / 'last-export.log').open('w+b') as log:
                     code = self._backend([executable, 'convert', '--no-provenance', str(project), str(output)], log, cancel, None)
                     if code or not output.is_file():
-                        raise ValueError(f'LichtFeld Studio could not convert this project. See {project.parent / "last-export.log"}')
+                        raise LocalizedValueError(
+                            'LichtFeld Studio could not convert this project. See {path}',
+                            path=str(project.parent / 'last-export.log'))
                 self.update(phase='decoding', message='Preparing Blender data…')
                 with output.open('rb') as stream:
                     arrays, _ = read_ply(stream, cancel.is_set)

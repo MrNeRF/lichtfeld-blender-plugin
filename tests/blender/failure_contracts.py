@@ -107,6 +107,22 @@ with patch.object(ui, "Observer", FakeObserver):
     assert "Invalid training counter" in scene.lichtfeld_training.detail
     assert second.lichtfeld_training.status == "Training"
     assert "Training step 3 / 10" in second.lichtfeld_training.detail
+    view = bpy.context.preferences.view
+    old_language, old_translation = view.language, view.use_translate_interface
+    view.use_translate_interface = True
+    view.language = 'it_IT'
+    supervision = ext.ui_text.LocalizedMessage("Depth active: {count} anchored views", count=24)
+    good.reader.status.update(control_available=False, pending_command="pause",
+                              command_error="Studio / exact diagnostic", supervision=str(supervision),
+                              supervision_translation=ext.ui_text.diagnostic_translation(supervision))
+    ui.tick()
+    detail = second.lichtfeld_training.detail
+    assert "Passo di addestramento 3 / 10" in detail
+    assert "Sola lettura: Controllo non disponibile" in detail
+    assert "Controllo: Studio / exact diagnostic" in detail
+    assert "Comando richiesto: Pausa" in detail
+    assert "Profondit" + chr(224) + " attiva: 24 viste con ancoraggio" in detail
+    view.language, view.use_translate_interface = old_language, old_translation
     assert ui.tick() == .02
     recovered = ui.reconnect(scene)
     assert recovered is not bad
@@ -151,7 +167,7 @@ with tempfile.TemporaryDirectory() as directory:
     with patch.object(ui, 'peek', return_value=original), patch.object(ui, 'report_notice') as notice, \
          patch.object(ext, 'allowed', return_value=True):
         for owner, action in (('resume_data', lambda: bpy.ops.lichtfeld.resume_job()),
-                              ('load_job', lambda: bpy.ops.lichtfeld.load_job(filepath='missing/job.json'))):
+                              ('reconnect_job', lambda: bpy.ops.lichtfeld.load_job(filepath='missing/job.json'))):
             with patch.object(ext.jobs, owner, side_effect=ValueError('Unavailable file')):
                 assert action() == {'FINISHED'}
                 future, done, failure = ui._tasks.pop()
@@ -194,8 +210,8 @@ with tempfile.TemporaryDirectory() as directory:
         while time.monotonic() < deadline:
             ui.tick()
             binding = ui.peek(scene)
-            if (scene.lichtfeld_training.result_object and binding.reader.last == record["id"]
-                    and not scene.lichtfeld_training.importing):
+            if (binding and scene.lichtfeld_training.result_object and binding.reader.last == record["id"]
+                    and not scene.lichtfeld_training.operation_busy and not scene.lichtfeld_training.importing):
                 return
             time.sleep(.01)
         raise AssertionError(scene.lichtfeld_training.detail)
@@ -211,9 +227,9 @@ with tempfile.TemporaryDirectory() as directory:
     ui.fail(scene, "Injected connection failure")
     assert old_reader.stop.is_set()
     assert bpy.ops.lichtfeld.reconnect_job() == {"FINISHED"}
-    assert ui.peek(scene).reader is not old_reader
     old_reader.thread.join(5)
     wait_import()
+    assert ui.peek(scene).reader is not old_reader
     assert scene.lichtfeld_training.status == "Completed"
     clear_and_wait()
     scene.lichtfeld_training.job_directory = ""

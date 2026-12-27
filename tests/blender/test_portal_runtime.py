@@ -15,10 +15,11 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-spec = importlib.util.spec_from_file_location("portal_runtime_test",
-    Path(__file__).resolve().parents[2] / "lichtfeld_training/portal_runtime.py")
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
+source = Path(__file__).resolve().parents[2] / "lichtfeld_training"
+package = ModuleType("portal_runtime_test_package")
+package.__path__ = [str(source)]
+sys.modules[package.__name__] = package
+module = importlib.import_module(package.__name__ + ".portal_runtime")
 
 
 class PortalRuntimeTests(unittest.TestCase):

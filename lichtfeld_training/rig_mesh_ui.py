@@ -6,6 +6,7 @@ import math
 import bpy
 
 from .rig_mesh import (MAX_GRID_VIEWS, MIN_GRID_VIEWS, evaluated_guide, grid_geometry, rectangle_axes)
+from .ui_text import LocalizedValueError, translate, translate_error
 
 
 class LF_OT_planar_grid_guide(bpy.types.Operator):
@@ -43,7 +44,7 @@ class LF_OT_planar_grid_guide(bpy.types.Operator):
             obj.select_set(False)
         guide.select_set(True)
         context.view_layer.objects.active = guide
-        self.report({'INFO'}, 'Plane guide created. Adjust it in the viewport, then apply the rig')
+        self.report({'INFO'}, translate('Plane guide created. Adjust it in the viewport, then apply the rig'))
         return {'FINISHED'}
 
 
@@ -63,18 +64,18 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
         settings = context.scene.lichtfeld_training
         if settings.rig_mode != 'MESH' or settings.rig_mesh_distribution != 'GRID':
             return False
-        if not rig_edit.guide_creation_poll(cls, context, action='suggest spacing'):
+        if not rig_edit.guide_creation_poll(cls, context):
             return False
         if settings.rig_mesh is None:
-            cls.poll_message_set('Choose a rectangular guide')
+            cls.poll_message_set(translate('Choose a rectangular guide'))
             return False
         if settings.rig_mesh_orientation != 'INWARD':
-            cls.poll_message_set('Set Look to Inward to suggest spacing')
+            cls.poll_message_set(translate('Set Look to Inward to suggest spacing'))
             return False
         return True
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_props_dialog(self, width=320, confirm_text='Suggest')
+        return context.window_manager.invoke_props_dialog(self, width=320, confirm_text=translate('Suggest'))
 
     def draw(self, context):
         self.layout.prop(self, 'overlap')
@@ -98,13 +99,15 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
             rows = max(1, math.ceil(math.nextafter(height / step_y, 0)))
             columns = max(columns, math.ceil(MIN_GRID_VIEWS / rows))
             if rows * columns > MAX_GRID_VIEWS:
-                raise ValueError(f'{rows * columns:,} cameras needed (limit {MAX_GRID_VIEWS:,}). Reduce overlap, increase distance or use a wider lens')
+                raise LocalizedValueError(
+                    '{count:,} cameras needed (limit {limit:,}). Reduce overlap, increase distance or use a wider lens',
+                    count=rows * columns, limit=MAX_GRID_VIEWS)
         except (ValueError, RuntimeError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         settings.rig_grid_rows = rows
         settings.rig_grid_columns = columns
-        self.report({'INFO'}, f'{rows:,} passes × {columns:,} views. Apply the rig to update cameras')
+        self.report({'INFO'}, translate("{passes:,} passes × {views:,} views. Apply the rig to update cameras", passes=rows, views=columns))
         return {'FINISHED'}
 
 

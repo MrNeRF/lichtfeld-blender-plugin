@@ -151,4 +151,31 @@ if '--gpu' in sys.argv:
     finally:
         (job/'job.json').write_bytes(saved_config)
     print('FINALIZATION_REUSES_IMAGES_WITHOUT_AVAILABLE_GPU_PASS',flush=True)
+# An altered configuration must be rejected against the same frozen scene.
+job_path = job / 'job.json'
+report_path = job / 'capture-render.json'
+saved_job, saved_report = job_path.read_bytes(), report_path.read_bytes()
+config = ext.read_json(job_path)
+config['render_settings']['samples'] += 1
+pixel_path = dataset / 'images/view_000000.png'
+pixels_before = pixel_path.read_bytes()
+ext.atomic_json(job_path, config)
+try:
+    rejected = subprocess.run(
+        [bpy.app.binary_path, '-b', '--factory-startup', '--disable-autoexec', str(job/'capture.blend'),
+         '--python-exit-code', '1', '--python', str(ROOT/'lichtfeld_training/render_worker.py'),
+         '--', str(job_path), '--finalize-capture'],
+        capture_output=True, timeout=90)
+    assert rejected.returncode != 0
+    error = ext.read_json(report_path)['error']
+    assert error == 'Saved Blender render settings differ from this capture. Save the scene and start a new capture.'
+    view = bpy.context.preferences.view
+    view.use_translate_interface = True
+    view.language = 'it_IT'
+    assert ext.ui_text.translate(error).startswith('Le impostazioni di rendering salvate in Blender differiscono')
+    assert pixel_path.read_bytes() == pixels_before
+finally:
+    job_path.write_bytes(saved_job)
+    report_path.write_bytes(saved_report)
+print('FROZEN_RENDER_SETTINGS_DIAGNOSTIC_TRANSLATED_PASS', flush=True)
 print('OFFICIAL_RENDER_SETTINGS_DEVICE_AND_TOOLTIP_CONTRACTS_PASS', json.dumps(report), flush=True)

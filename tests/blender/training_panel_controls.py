@@ -146,6 +146,47 @@ layout = Layout()
 with patch.object(ext.ui_runtime, 'peek', return_value=None), patch.object(ext.preflight, 'environment', return_value=installation), patch.object(ext.preflight, 'cached', return_value=ready), patch.object(ext.rig_analysis, 'last_result', return_value={'repeats': [('Capture 001', 'Repeated view')]}):
     ext.draw_training(SimpleNamespace(layout=layout), context)
 assert ('lichtfeld.camera_report', 'Check camera poses…', True) in layout.records
-assert ('label', '1 repeated pose (last check)', True) in layout.records
+assert ('label', 'Repeated poses (last check): 1', True) in layout.records
 assert not any(name == 'label' and 'camera issue' in (label or '') for name, label, _ in layout.records)
 print('CAMERA_SUMMARY_PRESERVES_ENVIRONMENT_AND_SAVE_ERRORS_PASS',flush=True)
+
+# Exercise the real job panel with an old animation capture and its raw diagnostic.
+view = bpy.context.preferences.view
+view.use_translate_interface = True
+view.language = 'it_IT'
+s.running = True
+s.job_directory = '/fixture/Portrait'
+s.result_object = None
+panels.job_details = True
+job_layout = Layout()
+ext.job_panel.draw(
+    job_layout, context, s,
+    {'state': 'rendering', 'capture_ordinal': 0, 'capture': {'done': 2, 'total': 4},
+     'geometry_error': 'Camera Portrait',
+     'job': {'capture_only': True, 'engine': 'CYCLES', 'samples': 16,
+             'animation': {'frames': [{'frame': 42}, {'frame': 44}]}}},
+    '', lambda layout, message: layout.label(text=ext.ui_text.translate(message))
+)
+visible = [message for _, message, _ in job_layout.records if message]
+assert any(message.startswith('Fotogramma 42 (1/2)') and '2 / 4' in message for message in visible)
+assert 'CYCLES ' + chr(183) + ' cattura precedente' in visible
+assert 'Campioni: 16' in visible and 'Sessione: Portrait' in visible
+assert any(message.startswith('Camere di cattura: Camera Portrait.') for message in visible)
+print('LOCALIZED_JOB_PROGRESS_AND_DIAGNOSTICS_PASS', flush=True)
+
+render_layout = Layout()
+ext.job_panel.draw(
+    render_layout, context, s,
+    {'state': 'rendering', 'job': {'capture_only': True},
+     'capture_render': {
+         'requested': {'engine': 'CYCLES', 'samples': 16, 'adaptive_sampling': True,
+                       'denoising': True, 'denoiser': 'OPTIX'},
+         'effective': {'backend': 'OPTIX', 'devices': [{'name': 'Pending'}]},
+     }},
+    '', lambda layout, message: layout.label(text=ext.ui_text.translate(message))
+)
+visible = [message for _, message, _ in render_layout.records if message]
+assert 'Dispositivo di rendering: Pending' in visible
+assert any(message.startswith('Campioni massimi: 16') and message.endswith('adattivi') for message in visible)
+assert any(message.startswith('Riduzione rumore: OptiX') and message.endswith('GPU attiva') for message in visible)
+print('LOCALIZED_RENDER_SUMMARY_PRESERVES_DEVICE_NAME_PASS', flush=True)

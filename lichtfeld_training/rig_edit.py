@@ -6,6 +6,7 @@ import math
 import struct
 import bpy
 from mathutils import Vector
+from .ui_text import LocalizedValueError
 from .visibility import object_steps
 
 AIM = "LichtFeld Aim"
@@ -14,16 +15,17 @@ PATH_LINK = "LichtFeld Path Transform"
 ROTATION = "LichtFeld Rotation Variation"
 
 
-def guide_creation_poll(operator, context, *, action='create a guide'):
+def guide_creation_poll(operator, context):
+    from .ui_text import translate
     s = context.scene.lichtfeld_training
     if context.mode != 'OBJECT':
-        operator.poll_message_set(f'Return to Object Mode to {action}')
+        operator.poll_message_set(translate("Return to Object Mode to use this action"))
         return False
     if s.running or s.operation_busy or live_root(s):
-        operator.poll_message_set(f'Finish the current capture, training or rig edit to {action}')
+        operator.poll_message_set(translate("Finish the current capture, training or rig edit first"))
         return False
     if render_busy(context):
-        operator.poll_message_set(f"Finish Blender's render or locked job to {action}")
+        operator.poll_message_set(translate("Wait for Blender to finish rendering or unlock the interface"))
         return False
     return True
 
@@ -298,9 +300,14 @@ def managed_members(collection):
     for obj in old:
         index = obj.get('lichtfeld_camera_index')
         if type(index) is not int or index < 0:
-            raise ValueError(f'Invalid generated camera index: {obj.name}. Remove this camera from the rig collection before updating')
+            raise LocalizedValueError(
+                'Invalid generated camera index: {name}. Remove this camera from the rig collection before updating',
+                name=obj.name)
         if index in indices:
-            raise ValueError(f'Duplicated generated cameras: {indices[index]} and {obj.name}. Remove the duplicate from the rig collection before updating')
+            raise LocalizedValueError(
+                'Duplicated generated cameras: {first} and {second}. '
+                'Remove the duplicate from the rig collection before updating',
+                first=indices[index], second=obj.name)
         indices[index] = obj.name
         constraint = obj.constraints.get(AIM)
         path = obj.constraints.get(PATH_LINK)
@@ -500,13 +507,13 @@ def decode_recipe(encoded):
                  'rig_station_views', 'rig_station_sweep', 'rig_station_min', 'rig_station_max', 'rig_station_rows'):
         if name not in values:continue
         value=values[name]
-        if type(value) not in (int,float) or not math.isfinite(value):raise ValueError("Invalid rig number: "+name)
+        if type(value) not in (int,float) or not math.isfinite(value):raise LocalizedValueError("Invalid rig number: {parameter}", parameter=name)
         if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows","rig_grid_columns","rig_grid_rows","rig_distance_layers"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
         # RNA owns both the bounds and their float32 representation. Metadata
         # must accept what the native controls write, without a second table.
         prop = properties[name]
         if not prop.hard_min <= value <= prop.hard_max:
-            raise ValueError("Rig parameter outside its range: "+name)
+            raise LocalizedValueError("Rig parameter outside its range: {parameter}", parameter=name)
     for name, valid in (("rig_mode",{"SPHERE","HEMISPHERE","RINGS","PATH","MESH"}),
                         ("rig_orientation",{"TARGET","TANGENT","PANORAMA"}),
                         ("rig_radial_orientation",{"TARGET","PANORAMA"}),
@@ -516,7 +523,7 @@ def decode_recipe(encoded):
                         ("rig_mesh_distribution",{"SURFACE","FACES","GRID"}),
                         ("rig_mesh_orientation",{"INWARD","OUTWARD","TARGET"}),
                         ("aim_mode",{"SOURCE","OBJECT","CURSOR","POSITION","VIEWPORT"})):
-        if name in values and values[name] not in valid:raise ValueError("Unknown rig mode: "+name)
+        if name in values and values[name] not in valid:raise LocalizedValueError("Unknown rig mode: {parameter}", parameter=name)
     for name in ("aim_position","aim_offset"):
         if name in values and (not isinstance(values[name],list) or len(values[name])!=3 or
                 any(type(v) not in (int,float) or not math.isfinite(v) for v in values[name])):

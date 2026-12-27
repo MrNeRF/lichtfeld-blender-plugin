@@ -203,10 +203,14 @@ class LargeJobs(unittest.TestCase):
             status=core.read_json(root/'state.json')
             self.assertEqual(status['state'],'failed')
             self.assertIn('Cannot read training job',status['error'])
+            self.assertEqual(status['error_translation']['template'], 'Cannot read training job: {detail}')
+            self.assertIn('property name', status['error_translation']['values']['detail'])
             observer=reader.Observer(root)
             try:
                 until(lambda: observer.status.get('state')=='failed')
                 self.assertIn('Cannot read training job',observer.status['error'])
+                self.assertEqual(observer.status['error'].template, 'Cannot read training job: {detail}')
+                self.assertIn('property name', observer.status['error'].values['detail'])
                 self.assertFalse(observer.control_available)
                 # Correcting the document allows the existing reader to recover.
                 fixture(root)

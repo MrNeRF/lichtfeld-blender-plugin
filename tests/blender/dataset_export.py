@@ -19,8 +19,18 @@ s.running=True;s.status='Rendering';s.detail='Original status'
 def immediate(fn,callback=None,failure=None):
  try:fn()
  except Exception as e:failure(str(e))
-with patch.object(ext.ui_runtime,'submit',side_effect=immediate),patch.object(ext.jobs,'open_folder',side_effect=PermissionError('folder denied')):
- bpy.ops.lichtfeld.open_job()
+view = bpy.context.preferences.view
+old_language, old_translation = view.language, view.use_translate_interface
+view.use_translate_interface = True
+view.language = 'it_IT'
+with (patch.object(ext.ui_runtime,'submit',side_effect=immediate),
+      patch.object(ext.ui_runtime,'report_notice') as notice,
+      patch.object(ext.jobs,'open_folder',side_effect=PermissionError('folder denied'))):
+ s.job_directory = '/example/working-job'
+ assert bpy.ops.lichtfeld.open_job() == {'FINISHED'}
+ notice.assert_called_once_with('WARNING', 'Impossibile aprire la cartella del job: folder denied')
+ s.job_directory = ''
+view.language, view.use_translate_interface = old_language, old_translation
 assert s.running and s.status=='Rendering' and s.detail=='Original status'
 s.running=False
 with tempfile.TemporaryDirectory() as directory:
@@ -55,6 +65,24 @@ with tempfile.TemporaryDirectory() as directory:
   assert bpy.ops.lichtfeld.close_capture_framing()=={'FINISHED'}
   expected_cameras.remove(excluded.name)
  bpy.ops.wm.save_as_mainfile(filepath=str(area/'source.blend'))
+ # The renderer cannot start if the export destination is missing.
+ rejected_root = area / 'invalid-destination-job'
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  with patch.object(ext, 'spawn_supervisor') as spawn:
+   try:
+    ext.launch_supervisor({'id': rejected_root.name, 'root': str(rejected_root), 'capture_only': True,
+                           'export_parent': str(area / 'missing-destination')})
+   except ValueError as error:
+    assert ext.ui_text.translate_error(error) == 'Scegli una cartella di destinazione esistente e scrivibile per il dataset'
+   else:
+    raise AssertionError('The missing export destination was accepted')
+   spawn.assert_not_called()
+  assert not (rejected_root / 'job.json').exists()
+ finally:
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('INVALID_EXPORT_DESTINATION_TRANSLATED_BEFORE_START_PASS', flush=True)
  destination=area/'exports';destination.mkdir()
  result=bpy.ops.lichtfeld.export_dataset('EXEC_DEFAULT',directory=str(destination))
  assert result=={'FINISHED'},result
@@ -134,6 +162,26 @@ with tempfile.TemporaryDirectory() as directory:
  assert before=={p.name:(p.stat().st_mtime_ns,p.read_bytes()) for p in (root/'dataset/images').glob('*.png')}
  ext.jobs.captured_dataset(root)
  print('FINALIZE_CAPTURE_REUSES_IMAGES_PASS',flush=True)
+ # A lost per-view sample must identify the view and preserve every rendered image.
+ sample = root/'dataset/capture_points/view_000000.npz'
+ retained_sample = sample.with_suffix('.retained')
+ sample.rename(retained_sample)
+ try:
+  missing_sample = subprocess.run([bpy.app.binary_path, '-b', '--disable-autoexec', str(root/'capture.blend'),
+   '--python-exit-code', '1', '--python', str(Path(ext.__file__).with_name('render_worker.py')),
+   '--', str(root/'job.json'), '--finalize-capture'], capture_output=True, timeout=120)
+  assert missing_sample.returncode != 0
+  failure = ext.read_json(root/'capture-render.json')
+  message = ext.ui_text.render_diagnostic(failure['error'], failure['error_translation'])
+  assert message.values == {'view': 1}
+  view.use_translate_interface = True
+  view.language = 'it_IT'
+  assert ext.ui_text.translate(message).startswith('I campioni dei punti visibili per la vista 1')
+  assert before == {p.name:(p.stat().st_mtime_ns,p.read_bytes()) for p in (root/'dataset/images').glob('*.png')}
+ finally:
+  retained_sample.rename(sample)
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('MISSING_VISIBLE_POINT_SAMPLES_TRANSLATED_PASS', flush=True)
  output=Path(state['export_directory'])
  assert output.parent.samefile(destination)
  assert len(list((output/'images').glob('*.png')))==len(expected_cameras)
@@ -149,4 +197,40 @@ with tempfile.TemporaryDirectory() as directory:
  # Export metadata is reusable by fresh training without exporting again.
  job,_=ext.jobs.restart_data(output,{'iterations':100,'optimizer_schedule':{'refine_start':0,'refine_end':.95,'growth_end':.5}},backend='TRUSTED',jobs_directory=prefs.jobs_directory)
  assert not job.get('capture_only') and not job.get('export_parent')
+ # Exercise the actual dataset check after removing a file from this scratch export.
+ initialization = output/'pointcloud.ply'
+ retained = output/'retained.ply'
+ initialization.rename(retained)
+ s.dataset_job_directory = str(output)
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  with patch.object(ext.ui_runtime, 'submit', side_effect=immediate):
+   assert bpy.ops.lichtfeld.inspect_dataset() == {'FINISHED'}
+  assert s.dataset_summary == 'Manca la nuvola di punti di inizializzazione salvata'
+  assert retained.is_file() and not initialization.exists()
+ finally:
+  retained.rename(initialization)
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('DATASET_VALIDATION_FAILURE_TRANSLATED_PASS', flush=True)
+ # Multiple rejected options remain translatable after the worker returns.
+ jobs_before = set(Path(prefs.jobs_directory).iterdir())
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  ext.jobs.restart_data(output, {'optimizer': {'lambda_dssim': 2},
+                                 'optimizer_schedule': {'refine_start': .9, 'refine_end': .8}},
+                        backend='TRUSTED', jobs_directory=prefs.jobs_directory)
+ except ValueError as error:
+  message = ext.ui_text.translate_error(error)
+  assert 'lambda_dssim non deve superare 1.' in message
+  assert 'lambda_dssim must not exceed 1.' in str(error)
+  assert 'Refinement start must be before its end.' in str(error)
+  assert 'Refinement start' not in message
+ else:
+  raise AssertionError('A reused dataset accepted invalid training options')
+ finally:
+  view.language, view.use_translate_interface = old_language, old_translation
+ assert set(Path(prefs.jobs_directory).iterdir()) == jobs_before
+ print('REUSE_TRAINING_VALIDATION_TRANSLATED_PASS', flush=True)
  print('DATASET_ONLY_CAPTURE_EXPORT_REUSE_AND_NONFATAL_FOLDER_PASS',flush=True)

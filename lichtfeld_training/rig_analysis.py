@@ -9,9 +9,9 @@ import numpy as np
 from bpy.props import BoolProperty, FloatProperty
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from .ui_text import CONTEXT as UI_CONTEXT
+from .ui_text import LocalizedMessage, CONTEXT as UI_CONTEXT
 from . import preflight, rig_geometry, rig_edit, capture_preview, capture_settings
-from .ui_text import draw_paragraph
+from .ui_text import draw_paragraph, translate, translate_error
 from .visibility import object_steps
 
 _active = None
@@ -33,7 +33,7 @@ _FRAMING_HINTS = {
 
 def draw_camera_row(layout, name, detail=''):
     row = layout.split(factor=.78)
-    row.label(text=f'Camera: “{name}”{detail}')
+    row.label(text=translate("Camera: “{name}”{detail}", name=name, detail=detail))
     row.operator('lichtfeld.inspect_capture_camera', text='Select', text_ctxt=UI_CONTEXT).camera_name = name
 
 
@@ -367,29 +367,30 @@ class LF_OT_camera_report(bpy.types.Operator):
         if issues is None:
             layout.label(text='Camera issues: checking…')
         else:
-            layout.label(text=f'Camera issues: {len(issues):,}')
+            layout.label(text=translate("Camera issues: {count:,}", count=len(issues)))
             for message, name in issues[:8]:
                 body = layout.column(align=True)
                 draw_camera_row(body, name)
-                reason = message.removeprefix(f'Camera {name}: ')
-                draw_paragraph(body, f'Issue: {reason}', width, scale)
+                reason = (message.values["reason"] if isinstance(message, LocalizedMessage)
+                          else message.removeprefix(f"Camera {name}: "))
+                draw_paragraph(body, translate("Issue: {reason}", reason=translate(reason)), width, scale)
             if len(issues) > 8:
-                layout.label(text=f'Showing 8 of {len(issues):,} issues')
+                layout.label(text=translate("Showing 8 of {count:,} issues", count=len(issues)))
 
         layout.separator()
         if report is None:
             layout.label(text='Repeated poses: not checked')
         else:
             repeats = report['repeats']
-            layout.label(text=f'Repeated poses (last check): {len(repeats):,}')
+            layout.label(text=translate("Repeated poses (last check): {count:,}", count=len(repeats)))
             for index, (first, repeated) in enumerate(repeats[:8], start=1):
                 pair = layout.box().column(align=True)
-                pair.label(text=f'Pair {index}: same position and orientation' if len(repeats) > 1
+                pair.label(text=translate("Pair {index}: same position and orientation", index=index) if len(repeats) > 1
                            else 'Same position and orientation')
                 draw_camera_row(pair, first)
                 draw_camera_row(pair, repeated)
             if len(repeats) > 8:
-                layout.label(text=f'Showing 8 of {len(repeats):,} matches')
+                layout.label(text=translate("Showing 8 of {count:,} matches", count=len(repeats)))
         layout.separator()
         layout.prop(self, 'clearance')
         layout.label(text='Viewport meshes in capture scope · 0 disables')
@@ -398,20 +399,22 @@ class LF_OT_camera_report(bpy.types.Operator):
                 draw_paragraph(layout, report['clearance_note'], width, scale)
             else:
                 nearby = report['nearby']
-                layout.label(text=f'Near a surface (last check): {len(nearby):,}')
+                layout.label(text=translate("Near a surface (last check): {count:,}", count=len(nearby)))
                 for name, distance in nearby[:5]:
                     draw_camera_row(layout, name, ' · ' + format_distance(context.scene, distance))
                 if len(nearby) > 5:
                     layout.label(text='Showing the 5 closest cameras')
-            layout.label(text='Checked distance: ' + format_distance(context.scene, report['clearance']))
+            layout.label(text=translate("Checked distance: {distance}",
+                                        distance=format_distance(context.scene, report['clearance'])), translate=False)
         layout.prop(self, 'framing')
         if report is not None and report['framing']:
             if report['framing_note']:
-                draw_paragraph(layout, 'Framing (last check): ' + report['framing_note'], width, scale)
+                draw_paragraph(layout, translate("Framing (last check): {note}",
+                                                 note=translate(report['framing_note'])), width, scale)
             else:
                 outside = report['outside']
                 count = report['outside_count']
-                layout.label(text=f'Reference outside frame (last check): {count:,}')
+                layout.label(text=translate("Reference outside frame (last check): {count:,}", count=count))
                 examples = {}
                 for name, reason in outside[:5]:
                     examples.setdefault(reason, []).append(name)
@@ -423,18 +426,19 @@ class LF_OT_camera_report(bpy.types.Operator):
                     for name in names:
                         draw_camera_row(body, name)
                 if count > 5:
-                    layout.label(text=f'Showing 5 of {count:,} cameras')
+                    layout.label(text=translate("Showing 5 of {count:,} cameras", count=count))
         elif self.framing:
             layout.label(text='Reference framing: not checked')
         layout.prop(self, 'coverage')
         if report is not None and report['coverage']:
             if report['coverage_note']:
-                draw_paragraph(layout, 'Coverage (last check): ' + report['coverage_note'], width, scale)
+                draw_paragraph(layout, translate("Coverage (last check): {note}",
+                                                 note=translate(report['coverage_note'])), width, scale)
             elif report['sampled'] is not None:
                 (unseen, similar, diverse), uncovered = report['sampled']
                 box = layout.box()
-                box.label(text=f'Coverage (last check): {unseen + similar + diverse} samples')
-                box.label(text=f'Not seen: {unseen} · Limited angles: {similar} · Diverse angles: {diverse}')
+                box.label(text=translate("Coverage (last check): {count} samples", count=unseen + similar + diverse))
+                box.label(text=translate("Not seen: {unseen} · Limited angles: {similar} · Diverse angles: {diverse}", unseen=unseen, similar=similar, diverse=diverse))
                 if uncovered:
                     box.label(text='Objects with most unseen samples')
                     for name, count in uncovered:
@@ -512,10 +516,12 @@ class LF_OT_check_poses(bpy.types.Operator):
             except StopIteration as done:
                 result=done.value
                 show_result(context, result)
-                self.report({'INFO'}, f"{len(result['matches']):,} repeated camera poses; {len(result['camera_issues']):,} pose issues")
+                repeated = translate("Repeated poses (last check): {count:,}", count=len(result["matches"]))
+                issues = translate("Camera issues: {count:,}", count=len(result["camera_issues"]))
+                self.report({"INFO"}, f"{repeated} · {issues}")
                 return {'FINISHED'}
             except (ValueError, RuntimeError) as error:
-                self.report({'ERROR'}, str(error))
+                self.report({'ERROR'}, translate_error(error))
                 return {'CANCELLED'}
             finally:self.release()
         _active = self
@@ -548,7 +554,7 @@ class LF_OT_check_poses(bpy.types.Operator):
                 return {'FINISHED'}
             except Exception as error:
                 self.release()
-                self.report({'ERROR'}, str(error))
+                self.report({'ERROR'}, translate_error(error))
                 return {'CANCELLED'}
         return {'RUNNING_MODAL'}
 

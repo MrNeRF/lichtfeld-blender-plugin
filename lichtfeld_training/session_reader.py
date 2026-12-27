@@ -8,6 +8,7 @@ import threading
 import time
 from lichtfeld_sessions.transport import TERMINAL, SessionClient, read_json, read_snapshot, process_alive, validate_session, validate_result, session_liveness, artifact_path, verified_artifact
 from .job_control import Controller
+from .ui_text import LocalizedMessage
 from lichtfeld_sessions.geometry import FLIP, IDENTITY, validate as validate_geometry, load as load_geometry
 from .bridge_core import TERMINAL as LOCAL_TERMINAL, read_job_json
 
@@ -255,7 +256,8 @@ class Observer:
                             job = metadata("job.json", changed_only=True)
                         except (ValueError, UnicodeError, RecursionError) as error:
                             job = {}
-                            state = {'state': 'failed', 'error': 'Cannot read training job: ' + str(error)}
+                            state = {'state': 'failed',
+                                     'error': LocalizedMessage('Cannot read training job: {detail}', detail=str(error))}
                         child_runtime = {}
                         preview = state.get("animation_preview") if state.get("state") == "training animation" else None
                         if isinstance(preview, str):

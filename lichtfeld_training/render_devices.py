@@ -8,6 +8,13 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from .ui_text import LocalizedValueError, diagnostic_translation, render_diagnostic
+else:
+    if __name__ == '__main__':
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from ui_text import LocalizedValueError, diagnostic_translation, render_diagnostic
+
 ENGINES = {'CYCLES', 'BLENDER_EEVEE'}
 BACKENDS = {'CUDA', 'OPTIX', 'HIP', 'METAL', 'ONEAPI'}
 MARKER = 'LICHTFELD_RENDER_DEVICE '
@@ -41,7 +48,7 @@ def validate_preferences(value, require_gpu=True):
     for key, item in options.items():
         rule = OPTIONS[key]
         if (type(item) is not bool if rule is bool else not isinstance(item, str) or item not in rule):
-            raise ValueError('Invalid Cycles device preference: ' + key)
+            raise LocalizedValueError('Invalid Cycles device preference: {option}', option=key)
     return value
 
 
@@ -82,7 +89,7 @@ def arguments(value):
 def configure_options(prefs, options):
     for key, item in options.items():
         if not hasattr(prefs, key):
-            raise ValueError('This Blender build does not support the saved device option: ' + key)
+            raise LocalizedValueError('This Blender build does not support the saved device option: {option}', option=key)
         setattr(prefs, key, item)
 
 
@@ -94,7 +101,8 @@ def configure_preferences(prefs, value):
     found = {(d.type, d.id) for d in available if getattr(d, 'meets_driver_requirement', True)}
     missing = [d['name'] for d in value['devices'] if (d['type'], d['id']) not in found]
     if missing:
-        raise ValueError('Selected render device unavailable: ' + ', '.join(missing) + '. Review Render devices.')
+        raise LocalizedValueError('Selected render device unavailable: {devices}. Review Render devices.',
+                                  devices=', '.join(missing))
     for entry in prefs.devices:
         entry.use = (entry.type, entry.id) in wanted
     configure_options(prefs, value.get('options', {}))
@@ -111,7 +119,8 @@ def configure(value):
         gpu.init()
         backend = gpu.platform.backend_type_get()
         if backend != value['backend']:
-            raise ValueError(f"Requested {value['backend']}, but Blender initialized {backend}. Check Render devices.")
+            raise LocalizedValueError("Requested {requested}, but Blender initialized {actual}. Check Render devices.",
+                                      requested=value['backend'], actual=backend)
         return {'engine': value['engine'], 'backend': backend,
                 'devices': [{'name': gpu.platform.renderer_get(), 'type': 'GPU'}]}
     prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -143,14 +152,14 @@ def probe(binary, value):
         result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=40,
                                 env=environment, **options)
     except subprocess.TimeoutExpired as error:
-        raise ValueError('Render device check timed out. Review Blender Render devices and the graphics driver.') from error
+        raise LocalizedValueError('Render device check timed out. Review Blender Render devices and the graphics driver.') from error
     output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
     records = [line[len(MARKER):] for line in output.splitlines() if line.startswith(MARKER)]
     if result.returncode or not records:
-        raise ValueError('Render device check failed: ' + output.strip()[-1200:])
+        raise LocalizedValueError('Render device check failed: {detail}', detail=output.strip()[-1200:])
     resolved = json.loads(records[-1])
     if resolved.get('error'):
-        raise ValueError(resolved['error'])
+        raise ValueError(render_diagnostic(resolved['error'], resolved.get('error_translation')))
     return resolved
 
 
@@ -158,5 +167,5 @@ if __name__ == '__main__':
     try:
         resolved = configure(json.loads(sys.argv[sys.argv.index('--') + 1]))
     except Exception as error:
-        resolved = {'error': str(error)}
+        resolved = {'error': str(error), 'error_translation': diagnostic_translation(error)}
     print(MARKER + json.dumps(resolved), flush=True)

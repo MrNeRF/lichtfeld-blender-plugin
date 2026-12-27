@@ -9,6 +9,7 @@ import bpy
 from . import jobs,ui_runtime,training_options,capture_settings,capture_preview,scene_render
 from .visibility import is_hidden,object_steps
 from . import workflow
+from .ui_text import error_message
 from .animation_capture import capture_range, frame_numbers, validate_temporal_capture
 _cache={}
 _environment={}
@@ -185,7 +186,7 @@ def environment(prefs,force=False,capture_only=False,*,advisory=False):
   def done(value):
    if _pending.get(key,(None,))[0] is token:
     _environment[key]={**value,'generation':generation};_pending.pop(key,None)
-  def fail(error):done({'ok':False,'message':str(error),'backend':False,'folder':False})
+  def fail(error):done({'ok':False,'message':error_message(error),'backend':False,'folder':False})
   version=known.get('backend_version') if known and not force else None
   identity=known.get('backend_identity') if known and not force else None
   warning=known.get('temporal_warning') if identity and known.get('temporal_verified') else None
@@ -207,14 +208,14 @@ def camera_checks(context, *, single_render=False, poses=False, inspect=None):
   members,available=yield from camera_members(context.scene,s,include_excluded=single_render)
   cameras=yield from validated_camera_objects(members)
  except ValueError as error:
-  cameras=[];selection_error=str(error)
+  cameras=[];selection_error=error_message(error)
  count=len(cameras);generated=sum(bool(obj.get('lichtfeld_generated')) for obj in cameras)
  if single_render:
   index=min(s.capture_preview_index,count)-1
   cameras=cameras[index:index+1] if cameras else []
  for index,camera in enumerate(cameras):
   try:matrix=capture_settings.camera_pose(camera,graph)
-  except ValueError as error:issues[str(error)]=camera.name
+  except ValueError as error:issues[error_message(error)]=camera.name
   else:
    if poses:frames.append((camera.name,tuple(tuple(row) for row in matrix)))
    if inspect is not None:inspect(camera,graph,matrix)
@@ -242,7 +243,7 @@ def collect(context,capture_only=False,*,single_render=False):
    frames = frame_numbers(*capture_range(context.scene,s))
    if not capture_only and s.animation_training == "TEMPORAL":
     validate_temporal_capture(len(frames), context.scene.render.fps / context.scene.render.fps_base / s.animation_step, s.enable_eval)
- except (ValueError,KeyError) as error:errors.append(str(error))
+ except (ValueError,KeyError) as error:errors.append(error_message(error))
  for obj in object_steps(capture_objects(context)):
   if is_surface(obj, helpers):
    if error := capture_name_error(obj, 'Source object'):
@@ -255,7 +256,7 @@ def collect(context,capture_only=False,*,single_render=False):
   try:
    region=region_spec(context,s.capture_region_object)
   except ValueError as error:
-   errors.append(str(error))
+   errors.append(error_message(error))
  checks=yield from camera_checks(context,single_render=single_render)
  cameras=checks['cameras'];camera_count=checks['camera_count']
  generated_cameras=checks['generated_cameras'];camera_issues=checks['camera_issues']
@@ -270,7 +271,7 @@ def collect(context,capture_only=False,*,single_render=False):
                 else 'The selected camera sets are empty. Add a set with cameras.')
  elif not camera_error:
   try:capture_settings.validate_view_count(len(cameras),single_render=single_render)
-  except ValueError as error:errors.append(str(error))
+  except ValueError as error:errors.append(error_message(error))
  if s.scope=='SCENE':
   for obj in object_steps(context.scene.objects):
    if not obj.get('lichtfeld_result') and (obj.type in {'MESH','CURVE','SURFACE','FONT','META','VOLUME','POINTCLOUD'} or obj.type=='EMPTY' and obj.instance_type=='COLLECTION'):
@@ -290,9 +291,9 @@ def collect(context,capture_only=False,*,single_render=False):
  try:
   capture_mask_mode(s.mask_mode,has_alpha=alpha)
  except ValueError as error:
-  errors.append(str(error))
+  errors.append(error_message(error))
  if s.refine_start>=s.refine_end:errors.append('Refinement start must be before its end.')
- if s.growth_end>s.refine_end:errors.append('Growth must end before refinement ends.')
+ if s.growth_end>s.refine_end:errors.append('Growth end must be at or before refinement end')
  if s.use_normal_loss and s.normal_start_fraction>=s.normal_end_fraction:errors.append('Normal supervision start must be before its end.')
  return {'sources':sources,'cameras':cameras,'camera_count':camera_count,'framing_camera_count':checks['framing_camera_count'],'camera_selection_error':camera_error,'generated_cameras':generated_cameras,'camera_issues':camera_issues,'visibility':visibility,'visibility_sources':visibility_sources or sources,'capture_errors':capture_errors,'errors':capture_errors if capture_only else list(dict.fromkeys(errors)),
          'signature':initial,'frame':context.scene.frame_current,'capture_region':region,'capture_alpha':alpha,'reference_changed':reference_changed,'format':capture_format,'render':render}

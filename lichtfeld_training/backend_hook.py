@@ -22,6 +22,7 @@ from bridge_core import (atomic_json, read_json, read_job_json, read_dataset_jso
                          better, write_splat, artifact_path, require_backend_api)
 import lichtfeld as lf
 from job_control import validate_command, claim_training_start, stop_requested
+from ui_text import LocalizedMessage, diagnostic_translation
 
 
 def numerical_runtime(job):
@@ -119,7 +120,8 @@ class TrainingBridge:
         atomic_json(self.root / "runtime.json", {
             "job_id": self.job["id"], "control_protocol": 1, "state": state, "iteration": self.iteration,
             "iterations": self.job["iterations"], "loss": self.loss, "count": self.count,
-            "supervision": self.supervision, **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
+            "supervision": self.supervision, "supervision_translation": diagnostic_translation(self.supervision),
+            **({"temporal": self.temporal} if getattr(self, "temporal", None) else {}),
             "best": self.best, "final": final, "preview": self.preview, "error": self.error, "preview_error": self.preview_error,
             "preview_fallback": self.preview_fallback, "preview_note": self.preview_note,
             "command_id": self.command_id, "command_error": self.command_error, "previews_enabled": self.previews_enabled,
@@ -322,6 +324,7 @@ class TrainingBridge:
                     self.session.update(geometry_error=str(error))
             if not self.preview_only and not self.supervision_checked:
                 self.supervision_checked = True
+                use_normals = self.job.get('use_normal_loss') and self.job.get('normal_loss_weight', .005) > 0
                 if self.job.get('use_depth_loss') and self.job.get('depth_loss_weight',2)>0:
                     dataset = Path(self.job.get('dataset_root',str(self.root/'dataset')))
                     anchors = read_dataset_json(dataset/'depths/depth_anchors.json',{}).get('anchors',{})
@@ -332,9 +335,11 @@ class TrainingBridge:
                         expected -= len(manifest.get('validation', []))
                     if not active or active < expected:
                         raise RuntimeError('Depth supervision could not be anchored for all training views. Check resolution, coverage and depth variation, or disable depth supervision.')
-                    self.supervision = f'Depth active: {active} anchored views'
-                if self.job.get('use_normal_loss') and self.job.get('normal_loss_weight',.005)>0:
-                    self.supervision += (' · ' if self.supervision else '') + 'Normals: camera OpenCV'
+                    label = ('Depth active: {count} anchored views · Normals: camera OpenCV' if use_normals
+                             else 'Depth active: {count} anchored views')
+                    self.supervision = LocalizedMessage(label, count=active)
+                elif use_normals:
+                    self.supervision = 'Normals: camera OpenCV'
             self.loss = float(hook["loss"])
             if not math.isfinite(self.loss):
                 self.loss = 0.0

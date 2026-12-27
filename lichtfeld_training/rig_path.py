@@ -6,6 +6,7 @@ import math
 from mathutils import Matrix, Vector
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty
 from .rig_geometry import sample_path, guide_path, station_view_count
+from .ui_text import translate, translate_error
 
 _station_overlay = None
 
@@ -167,9 +168,9 @@ class LF_OT_path_guide(bpy.types.Operator):
                 bpy.data.objects.remove(obj, do_unlink=True)
             if curve and not curve.users:
                 bpy.data.curves.remove(curve)
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
-        self.report({'INFO'}, 'Path guide created. Edit the curve in Blender, then apply rig settings to place cameras')
+        self.report({'INFO'}, translate('Path guide created. Edit the curve in Blender, then apply rig settings to place cameras'))
         return {'FINISHED'}
 
 
@@ -374,7 +375,8 @@ class LF_OT_floor_stations(bpy.types.Operator):
             for name in ('spacing', 'height', 'clearance'):
                 if not self.properties.is_property_set(name):
                     setattr(self, name, getattr(self, name) / scale)
-        return context.window_manager.invoke_props_dialog(self, title="Update floor stations" if self.refresh else self.bl_label)
+        title = "Update floor stations" if self.refresh else self.bl_label
+        return context.window_manager.invoke_props_dialog(self, title=translate(title))
 
     def draw(self, context):
         self.layout.use_property_split = True
@@ -419,7 +421,7 @@ class LF_OT_floor_stations(bpy.types.Operator):
                 raise ValueError('No usable stations found. Choose a walkable floor surface or adjust the sampling')
             validate_view_count(len(points) * views)
         except (ValueError, RuntimeError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         curve = bpy.data.curves.new('LichtFeld Indoor Stations', 'CURVE')
         curve.dimensions = '3D'
@@ -458,13 +460,12 @@ class LF_OT_floor_stations(bpy.types.Operator):
             settings.rig_orientation = 'PANORAMA'
             settings.rig_station_frame = 'GUIDE'
         count = len(points)
-        station_label = 'station' if count == 1 else 'stations'
         if requested is not None and count < requested:
-            self.report({'WARNING'}, f'Found {count} of {requested} stations in the sampled floor area')
+            self.report({'WARNING'}, translate("Found {count} of {requested} stations in the sampled floor area", count=count, requested=requested))
         elif requested is not None and count > requested:
-            self.report({'WARNING'}, f'Kept all {count} edited stations. Remove points to reach {requested}')
+            self.report({'WARNING'}, translate("Kept all {count} edited stations. Remove points to reach {requested}", count=count, requested=requested))
         else:
-            self.report({'INFO'}, f'{count} {station_label} ready. Apply the rig to update cameras')
+            self.report({'INFO'}, translate("Stations ready: {count}. Apply the rig to update cameras", count=count))
         return {'FINISHED'}
 
     def propose(self, context, floor, inverse, fixed, excluded, count):

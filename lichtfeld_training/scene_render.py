@@ -5,7 +5,7 @@ import json
 import time
 import bpy
 from . import render_devices, ui_runtime
-from .ui_text import draw_disclosure
+from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, error_message, translate, translate_error
 
 _cache = {}
 _pending = set()
@@ -68,9 +68,9 @@ def readiness(scene):
     try:
         request = device_request(scene)
     except ValueError as error:
-        return {'ok': False, 'message': str(error)}
+        return {'ok': False, 'message': error_message(error)}
     if request['mode'] == 'CPU':
-        return _cache.get(key_for(request), {'ok': True, 'effective': {'engine': 'CYCLES', 'backend': 'CPU', 'devices': [{'name': 'CPU rendering · verifying processor'}]}})
+        return _cache.get(key_for(request), {'ok': True})
     return _cache.get(key_for(request), {'ok': False, 'checking': True, 'message': 'Checking render devices…'})
 
 
@@ -93,7 +93,7 @@ def tick(scene, force=False):
     def failed(error):
         if generation == _generation:
             _pending.discard(key)
-            _cache[key] = {'ok': False, 'message': str(error), 'retry': time.monotonic() + 30}
+            _cache[key] = {'ok': False, 'message': error_message(error), 'retry': time.monotonic() + 30}
     ui_runtime.submit(lambda: render_devices.probe(binary, request), done, failed)
 
 
@@ -156,40 +156,53 @@ def device_set(settings, value):
 
 def summary_lines(value, effective=None):
     if not isinstance(value, dict) or value.get('engine') not in ('CYCLES', 'BLENDER_EEVEE'):
-        return ('Render configuration is being read…', 'Device: waiting for renderer', 'Settings are fixed for this job')
+        return (translate('Render configuration is being read…'),
+                translate('Device: waiting for renderer'),
+                translate('Settings are fixed for this job'))
     engine = 'Cycles' if value.get('engine') == 'CYCLES' else 'EEVEE'
     request = value.get('request') if isinstance(value.get('request'), dict) else {}
     resolved = effective if isinstance(effective, dict) else request
-    backend = resolved['backend'][:32] if isinstance(resolved.get('backend'), str) else 'Pending'
-    backend = {'OPTIX':'OptiX', 'VULKAN':'Vulkan', 'OPENGL':'OpenGL', 'METAL':'Metal', 'ONEAPI':'oneAPI'}.get(backend, backend)
+    backend = resolved.get('backend')
+    if isinstance(backend, str):
+        backend = backend[:32]
+        backend = {'OPTIX': 'OptiX', 'VULKAN': 'Vulkan', 'OPENGL': 'OpenGL',
+                   'METAL': 'Metal', 'ONEAPI': 'oneAPI'}.get(backend, backend)
+    else:
+        backend = translate('Pending')
     devices = resolved.get('devices') if isinstance(resolved.get('devices'), list) else []
     names = ', '.join(d['name'][:128] for d in devices[:64] if isinstance(d, dict) and isinstance(d.get('name'), str))[:256]
-    if not names:
-        names = 'CPU' if request.get('mode') == 'CPU' else 'Automatic graphics GPU · checking' if request.get('mode') == 'GRAPHICS' else 'Choose render devices'
+    if names:
+        device_line = translate('Render device: {name}', name=names)
+    elif request.get('mode') == 'CPU':
+        device_line = 'CPU' if effective is not None else translate('CPU rendering · verifying processor')
+    elif request.get('mode') == 'GRAPHICS':
+        device_line = translate('Automatic graphics GPU · checking')
+    else:
+        device_line = translate('Choose render devices')
     samples = value.get('samples') if type(value.get('samples')) is int and 0 < value['samples'] <= 2147483647 else 0
-    options = f"{samples:,} max samples"
-    if value.get('adaptive_sampling'):
-        options += ' · adaptive'
-    lines = (f'{engine} · {backend}', names, options)
+    sample_label = ('Maximum samples: {count:,} · adaptive' if value.get('adaptive_sampling')
+                    else 'Maximum samples: {count:,}')
+    lines = (f'{engine} · {backend}', device_line, translate(sample_label, count=samples))
     if value.get('denoising'):
         denoiser = 'OptiX' if value.get('denoiser') == 'OPTIX' else 'OpenImageDenoise'
-        device = 'GPU enabled' if value.get('denoising_use_gpu') or value.get('denoiser') == 'OPTIX' else 'CPU'
-        lines += (f'Denoising: {denoiser} · {device}',)
+        device = translate('GPU enabled') if value.get('denoising_use_gpu') or value.get('denoiser') == 'OPTIX' else 'CPU'
+        lines += (translate('Denoising: {denoiser} · {device}', denoiser=denoiser, device=device),)
     return lines
 
 
 def draw(box, scene, wrapped):
-    box.prop(scene.render, 'engine', text='Engine')
+    box.prop(scene.render, 'engine', text='Engine', text_ctxt=UI_CONTEXT)
     try:
         value = snapshot(scene)
         ready = readiness(scene)
         lines = summary_lines(value, ready.get('effective'))
     except ValueError as error:
         ready = {'ok': False}
-        lines = (str(error), 'Open Render settings or Render devices', 'Cycles and EEVEE are supported')
+        lines = (translate_error(error), translate('Open Render settings or Render devices'),
+                 translate('Cycles and EEVEE are supported'))
     # Fixed rows: asynchronous driver checks never move editable controls.
     for line in lines:
-        box.label(text=line)
+        box.label(text=line, translate=False)
     row = box.row(align=True)
     row.operator('lichtfeld.render_settings', text='Render settings…').section = 'RENDER'
     row.operator('lichtfeld.render_devices', text='Render devices')
@@ -205,7 +218,7 @@ def draw(box, scene, wrapped):
 
 class LF_OT_render_settings(bpy.types.Operator):
     bl_idname = 'lichtfeld.render_settings'
-    bl_label = 'Render settings'
+    bl_label = 'Capture render settings'
     bl_description = 'Open a dedicated window with Blender’s official Render or Output Properties for the source scene; close it to return to capture setup'
     section: bpy.props.EnumProperty(items=[('RENDER', 'Render', 'Engine, sampling, denoising and light paths'),
                                            ('OUTPUT', 'Output', 'Scene resolution, scale and pixel aspect')])
@@ -228,7 +241,7 @@ class LF_OT_render_settings(bpy.types.Operator):
             bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
             windows = [w for w in context.window_manager.windows if w.as_pointer() not in before]
             if not windows:
-                self.report({'ERROR'}, 'Blender could not open a Properties window')
+                self.report({'ERROR'}, translate('Blender could not open a Properties window'))
                 return {'CANCELLED'}
             window = windows[-1]
             _settings_window = window.as_pointer()
@@ -278,7 +291,7 @@ class LF_OT_apply_capture_format(bpy.types.Operator):
         try:
             capture_settings.apply_format(scene, capture_settings.preset_format(scene.lichtfeld_training, mode='PRESET'))
         except ValueError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         return {'FINISHED'}
 

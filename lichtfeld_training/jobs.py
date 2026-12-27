@@ -13,9 +13,11 @@ import uuid
 if __package__:
     from .bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, verify_artifact, preview_sh_limit, capture_mask_mode, capture_mask_outputs, SCHEMA
     from .capture_settings import TEST_IMAGE, validate_view_count
+    from .ui_text import LocalizedMessage, LocalizedValueError
 else:
     from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, verify_artifact, preview_sh_limit, capture_mask_mode, capture_mask_outputs, SCHEMA
     from capture_settings import TEST_IMAGE, validate_view_count
+    from ui_text import LocalizedMessage, LocalizedValueError
 
 
 def verify_backend(path):
@@ -36,8 +38,10 @@ def verify_backend(path):
                          "before capture because it lacks headless Python script execution.")
     if probe.returncode or b"LFS_BLENDER_API_READY" not in probe.stdout:
         detail = (probe.stdout + probe.stderr).decode("utf-8", errors="replace")[-700:].strip()
-        raise ValueError("The training API compatibility check failed. Update LichtFeld Studio or choose another installation." + (" " + detail if detail else ""))
-    return version + '. Training APIs verified.'
+        raise LocalizedValueError(
+            "The training API compatibility check failed. Update LichtFeld Studio or choose another installation.{detail}",
+            detail=" " + detail if detail else "")
+    return LocalizedMessage('{version}. Training APIs verified.', version=version)
 
 
 def prepare_optimizer(job):
@@ -52,9 +56,9 @@ def prepare_optimizer(job):
     if not isinstance(values,dict):
         raise ValueError('Optimizer JSON must be an object of native parameter names and values')
     if __package__:
-        from .training_options import PROFILES, FIELDS, validate
+        from .training_options import PROFILES, FIELDS, validate, validation_error
     else:
-        from training_options import PROFILES, FIELDS, validate
+        from training_options import PROFILES, FIELDS, validate, validation_error
     profile = PROFILES[job.get('strategy','mrnf')]
     managed = set(FIELDS) | {
         'iterations','strategy','max_cap','sh_degree','eval_steps','save_steps',
@@ -74,11 +78,12 @@ def prepare_optimizer(job):
         return False
     for name,value in values.items():
         if name in managed:
-            raise ValueError(f'Use the plugin controls for managed parameter: {name}')
+            raise LocalizedValueError('Use the plugin controls for managed parameter: {name}', name=name)
         if name not in profile or not valid(value,profile[name]):
-            raise ValueError(f'Unknown native parameter or invalid value: {name}')
+            raise LocalizedValueError('Unknown native parameter or invalid value: {name}', name=name)
     errors = validate(job.get('strategy','mrnf'),{**job.get('optimizer',{}),**values})
-    if errors:raise ValueError(' '.join(errors))
+    if errors:
+        raise validation_error(errors)
     job.setdefault('optimizer',{}).update(values)
     job['optimizer_overrides'] = values
 
@@ -104,7 +109,7 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
         raise ValueError("No saved checkpoint is available")
     step = read_json(previous / "runtime.json", {}).get("iteration", 0)
     if iterations <= step:
-        raise ValueError(f"Increase Training steps above {step:,}")
+        raise LocalizedValueError("Increase Training steps above {step:,}", step=step)
     if not job.get('dataset_root'):
         origin = job
         visited = set()
@@ -154,7 +159,7 @@ def read_job(path, *, strict=False):
         raise ValueError("Choose a LichtFeld Training job.json")
     for name in ("root", "dataset_root", "parent_job", "source_file", "scene"):
         if name in job and (not isinstance(job[name], str) or "\0" in job[name]):
-            raise ValueError(f"Invalid training job field: {name}")
+            raise LocalizedValueError("Invalid training job field: {name}", name=name)
     return job
 
 
@@ -446,12 +451,14 @@ def captured_dataset(directory, options=None):
                                         ("use_normal_loss", "normals", ".tiff")):
         if options.get(enabled):
             if not (candidate / folder).is_dir():
-                raise ValueError("This dataset has no " + folder + ". Capture those maps first.")
+                message = ("This dataset has no depths. Capture those maps first." if folder == "depths"
+                           else "This dataset has no normals. Capture those maps first.")
+                raise ValueError(message)
             # Capture uses the image basename for each supervision map.
             for frame in frames:
                 name = Path(frame["file_path"]).stem + extension
                 if not (candidate / folder / name).is_file():
-                    raise ValueError("A saved supervision map is missing: " + folder + "/" + name)
+                    raise LocalizedValueError("A saved supervision map is missing: {path}", path=f"{folder}/{name}")
     coverage = [frame.get("mask_foreground_fraction") for frame in frames]
     if coverage and all(type(value) in (int, float) and 0 <= value <= 1 for value in coverage):
         manifest = {**manifest, "foreground_fraction": sum(coverage) / len(coverage)}
@@ -464,10 +471,10 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
         raise ValueError("Choose the LichtFeld executable in Settings")
     if __package__:
         from .workflow import TRAINING_FIELDS
-        from .training_options import validate
+        from .training_options import validate, validation_error
     else:
         from workflow import TRAINING_FIELDS
-        from training_options import validate
+        from training_options import validate, validation_error
     unexpected = set(options) - set(TRAINING_FIELDS)
     if unexpected:
         raise ValueError("Capture and execution settings cannot override a reused dataset")
@@ -476,13 +483,13 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
     errors = validate(job.get("strategy", "mrnf"), job.get("optimizer", {}))
     schedule = job.get("optimizer_schedule", {})
     if schedule.get("refine_start", 0) >= schedule.get("refine_end", .95):
-        errors.append("Refinement start must precede its end")
+        errors.append("Refinement start must be before its end.")
     if schedule.get("growth_end", .5) > schedule.get("refine_end", .95):
-        errors.append("Growth must end before refinement ends")
+        errors.append("Growth end must be at or before refinement end")
     if job.get("use_normal_loss") and job.get("normal_start_fraction", .08) >= job.get("normal_end_fraction", 1):
-        errors.append("Normal supervision start must precede its end")
+        errors.append("Normal supervision start must be before its end.")
     if errors:
-        raise ValueError(" ".join(errors))
+        raise validation_error(errors)
     for key in ("resume", "resume_iteration", "capture_staging_file", "source_sha256", "optimizer_overrides", "capture_only", "export_parent"):
         job.pop(key, None)
     identifier = uuid.uuid4().hex

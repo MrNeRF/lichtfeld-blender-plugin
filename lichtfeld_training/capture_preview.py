@@ -6,7 +6,7 @@ import time
 
 import bpy
 from . import capture_settings, ui_runtime
-from .ui_text import draw_paragraph
+from .ui_text import LocalizedMessage, draw_paragraph, render_diagnostic, translate, translate_error
 from .visibility import object_steps
 
 SOURCE = 'lichtfeld_capture_preview_source'
@@ -520,7 +520,7 @@ class LF_OT_close_capture_framing(bpy.types.Operator):
         if missing_source:
             message = ('The source scene was removed. The preview will be cleaned up when no window uses it.'
                        if remains_open else 'The source scene was removed. Returned to another scene and cleaned up the preview.')
-            self.report({'WARNING'}, message)
+            self.report({'WARNING'}, translate(message))
         return {'FINISHED'}
 
 
@@ -551,7 +551,7 @@ class LF_OT_toggle_capture_camera(bpy.types.Operator):
         preview = context.scene
         camera = preview[ORIGINAL_CAMERA]
         if not bpy.app.background and bpy.ops.ed.undo_push.poll():
-            bpy.ops.ed.undo_push(message='Before changing capture inclusion')
+            bpy.ops.ed.undo_push(message=translate("Before changing capture inclusion"))
         was_excluded = bool(camera.get(CAMERA_EXCLUDED))
         if was_excluded:
             del camera[CAMERA_EXCLUDED]
@@ -717,11 +717,11 @@ def draw(layout, context, source, *, width=None):
         box.label(text='Updating cameras…')
     elif excluded:
         included = total - excluded
-        wrapped(box, f"{included:,} included · {excluded:,} excluded")
+        wrapped(box, translate("{included:,} included · {excluded:,} excluded", included=included, excluded=excluded))
         if included < capture_settings.MIN_VIEWS:
-            wrapped(box, f'Include at least {capture_settings.MIN_VIEWS} cameras to capture.')
+            wrapped(box, translate("Include at least {count} cameras to capture.", count=capture_settings.MIN_VIEWS))
     else:
-        wrapped(box, f"{total:,} cameras, in name order")
+        wrapped(box, translate("{count:,} cameras, in name order", count=total))
     if camera and camera.get(CAMERA_EXCLUDED):
         box.label(text='Excluded from capture')
         box.operator('lichtfeld.toggle_capture_camera', text='Include again')
@@ -780,7 +780,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
         if bpy.data.is_dirty or context.scene != source or initial != preflight.signature(context):
             raise ValueError('The capture setup changed. Save and try again.')
         if capture['errors']:
-            raise ValueError(' '.join(capture['errors']))
+            raise ValueError(' '.join(translate(message) for message in capture['errors']))
         settings.capture_preview_index = min(settings.capture_preview_index, capture['camera_count'])
         job = capture_job(context, capture)
         job.update(purpose='test_render', capture_only=True)
@@ -798,7 +798,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
                 target_area = area if any(item == area for item in window.screen.areas) else None
                 yield from open_steps(source, window, target_area)
             except (ValueError, ReferenceError, RuntimeError) as error:
-                ui_runtime.report_notice('WARNING', 'Could not restore framing: ' + str(error))
+                ui_runtime.report_notice('WARNING', translate("Could not restore framing: {detail}", detail=translate_error(error)))
             finally:
                 settings.operation_busy = True
         if (not bpy.app.background and not settings.test_render_cancel and
@@ -833,7 +833,10 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
             ui_runtime.report_notice('INFO', 'Test render cancelled')
             return
         if state.get('state') != 'completed':
-            raise RuntimeError(state.get('error', 'Test render failed. See render.log in ' + job['root']))
+            error = state.get('error')
+            if error:
+                raise RuntimeError(render_diagnostic(error, state.get('error_translation')))
+            raise RuntimeError(LocalizedMessage("Test render failed. See render.log in {folder}", folder=job["root"]))
         path = str(root / state['image'])
         previous = settings.test_render_image
         settings.test_render_image = path
@@ -885,7 +888,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
         if s.running or s.operation_busy or s.attached_session or render_busy(context):
             return False
         if not bpy.data.filepath:
-            cls.poll_message_set('Save the scene once before rendering a test image')
+            cls.poll_message_set(translate('Save the scene once before rendering a test image'))
             return False
         from .preflight import camera_collections
         return bool(camera_collections(s))
@@ -902,7 +905,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
                 if bpy.ops.wm.save_mainfile('EXEC_DEFAULT') != {'FINISHED'}:
                     return {'CANCELLED'}
         except RuntimeError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         source.lichtfeld_training.operation_busy = True
         source.lichtfeld_training.test_render_active = True
@@ -910,7 +913,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
         source.lichtfeld_training.test_render_error = ''
         source.lichtfeld_training.test_render_sample = source.lichtfeld_training.test_render_samples = 0
         def failed(error):
-            source.lichtfeld_training.test_render_error = str(error)
+            source.lichtfeld_training.test_render_error = translate_error(error)
             redraw_test_viewer(source)
             ui_runtime.report_notice('ERROR', error)
         ui_runtime.schedule(test_image_steps(context, source=source, window=context.window, area=context.area, framing=True),
@@ -968,7 +971,7 @@ class LF_OT_show_test_image(bpy.types.Operator):
             show_test_viewer(context, source, load_test_image(path))
             return {'FINISHED'}
         except (OSError, RuntimeError, KeyError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
 
 

@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """User-facing help shared by RNA definitions and context-sensitive buttons."""
 
+from .ui_text import translate_tip
+
+
 PROPERTIES = {
     'mode': 'Create a dataset or training job, reopen a saved job, or view another running trainer',
     'dataset_mode': 'Choose capture with automatic training, dataset export only, or a fresh training on saved images',
@@ -109,6 +112,14 @@ PROPERTIES = {
 }
 
 TRAINING = {
+    'capture_timing': 'Choose a single frame or a range of frames to capture',
+    'animation_range': 'Choose the scene range or set a custom capture range',
+    'animation_start': 'First frame in the custom capture range',
+    'animation_end': 'Last frame in the custom capture range',
+    'animation_training': 'Choose separate splats per frame or one temporal model',
+    'retry_job_file': 'Job file used to retry a capture',
+    'test_render_sample': 'Current sample of the test render',
+    'test_render_samples': 'Total samples for the test render',
     'means_lr': 'Initial learning rate for Gaussian positions',
     'means_lr_end': 'Final learning rate for Gaussian positions',
     'shs_lr': 'Learning rate for color coefficients; -1 uses the MRNF automatic value',
@@ -164,11 +175,11 @@ def command_description(cls, _context, properties):
         source = preview_scene.source_scene(_context.scene) or _context.scene
         phase = workflow.phase(source.lichtfeld_training.status)
         if phase in workflow.STARTUP_PHASES:
-            return 'Cancel startup before training begins; existing checkpoints and saved models stay unchanged'
+            return translate_tip('Cancel startup before training begins; existing checkpoints and saved models stay unchanged')
         if phase in workflow.CAPTURE_PHASES:
-            return 'Cancel capture and preserve completed images. Training will not start for this cancelled capture'
-        return 'Stop the owned training and save a resumable checkpoint; completed best models remain available'
-    return ACTIONS.get(getattr(properties, 'action', ''), cls.bl_description)
+            return translate_tip('Cancel capture and preserve completed images. Training will not start for this cancelled capture')
+        return translate_tip('Stop the owned training and save a resumable checkpoint; completed best models remain available')
+    return translate_tip(ACTIONS.get(getattr(properties, 'action', ''), cls.bl_description))
 
 
 def apply(classes):
