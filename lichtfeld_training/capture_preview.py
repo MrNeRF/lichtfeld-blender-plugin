@@ -885,7 +885,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
         if s.running or s.operation_busy or s.attached_session or render_busy(context):
             return False
         if not bpy.data.filepath:
-            cls.poll_message_set('Save the scene once before rendering a test image')
+            cls.poll_message_set(translate('Save the scene once before rendering a test image'))
             return False
         from .preflight import camera_collections
         return bool(camera_collections(s))

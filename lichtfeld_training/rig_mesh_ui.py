@@ -64,13 +64,13 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
         settings = context.scene.lichtfeld_training
         if settings.rig_mode != 'MESH' or settings.rig_mesh_distribution != 'GRID':
             return False
-        if not rig_edit.guide_creation_poll(cls, context, action='suggest spacing'):
+        if not rig_edit.guide_creation_poll(cls, context):
             return False
         if settings.rig_mesh is None:
-            cls.poll_message_set('Choose a rectangular guide')
+            cls.poll_message_set(translate('Choose a rectangular guide'))
             return False
         if settings.rig_mesh_orientation != 'INWARD':
-            cls.poll_message_set('Set Look to Inward to suggest spacing')
+            cls.poll_message_set(translate('Set Look to Inward to suggest spacing'))
             return False
         return True
 

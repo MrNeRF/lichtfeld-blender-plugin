@@ -860,12 +860,12 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
     def poll(cls, context):
         s = context.scene.lichtfeld_training
         if s.rig_mode == 'PATH' and s.rig_path_sampling == 'POINTS' and context.mode != 'OBJECT':
-            cls.poll_message_set('Return to Object Mode to apply station edits')
+            cls.poll_message_set(translate('Return to Object Mode to apply station edits'))
             return False
         if s.running or s.operation_busy or rig_edit.live_root(s):
             return False
         if rig_edit.render_busy(context):
-            cls.poll_message_set("Finish Blender's render or locked job before updating the rig")
+            cls.poll_message_set(translate("Finish Blender's render or locked job before updating the rig"))
             return False
         return True
 
@@ -1154,10 +1154,10 @@ class LF_OT_live_rig(_RigOperation, bpy.types.Operator):
         if not s.camera_collection or not s.camera_collection.get('lichtfeld_generated'):
             return False
         if not rig_edit.live_root(s) and s.rig_parameter_source != s.camera_collection:
-            cls.poll_message_set('Load the selected rig first')
+            cls.poll_message_set(translate('Load the selected rig first'))
             return False
         if not rig_edit.live_root(s) and rig_edit.radial_panorama(s):
-            cls.poll_message_set('Use Apply to edit panorama stations')
+            cls.poll_message_set(translate('Use Apply to edit panorama stations'))
             return False
         return True
 

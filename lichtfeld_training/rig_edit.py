@@ -23,16 +23,17 @@ def error_text(error):
     return translate(str(error))
 
 
-def guide_creation_poll(operator, context, *, action='create a guide'):
+def guide_creation_poll(operator, context):
+    from .ui_text import translate
     s = context.scene.lichtfeld_training
     if context.mode != 'OBJECT':
-        operator.poll_message_set(f'Return to Object Mode to {action}')
+        operator.poll_message_set(translate("Return to Object Mode to use this action"))
         return False
     if s.running or s.operation_busy or live_root(s):
-        operator.poll_message_set(f'Finish the current capture, training or rig edit to {action}')
+        operator.poll_message_set(translate("Finish the current capture, training or rig edit first"))
         return False
     if render_busy(context):
-        operator.poll_message_set(f"Finish Blender's render or locked job to {action}")
+        operator.poll_message_set(translate("Wait for Blender to finish rendering or unlock the interface"))
         return False
     return True
 
