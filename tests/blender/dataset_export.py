@@ -175,4 +175,24 @@ with tempfile.TemporaryDirectory() as directory:
   retained.rename(initialization)
   view.language, view.use_translate_interface = old_language, old_translation
  print('DATASET_VALIDATION_FAILURE_TRANSLATED_PASS', flush=True)
+ # Multiple rejected options remain translatable after the worker returns.
+ jobs_before = set(Path(prefs.jobs_directory).iterdir())
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  ext.jobs.restart_data(output, {'optimizer': {'lambda_dssim': 2},
+                                 'optimizer_schedule': {'refine_start': .9, 'refine_end': .8}},
+                        backend='TRUSTED', jobs_directory=prefs.jobs_directory)
+ except ValueError as error:
+  message = ext.ui_text.translate_error(error)
+  assert 'lambda_dssim non deve superare 1.' in message
+  assert 'lambda_dssim must not exceed 1.' in str(error)
+  assert 'Refinement start must be before its end.' in str(error)
+  assert 'Refinement start' not in message
+ else:
+  raise AssertionError('A reused dataset accepted invalid training options')
+ finally:
+  view.language, view.use_translate_interface = old_language, old_translation
+ assert set(Path(prefs.jobs_directory).iterdir()) == jobs_before
+ print('REUSE_TRAINING_VALIDATION_TRANSLATED_PASS', flush=True)
  print('DATASET_ONLY_CAPTURE_EXPORT_REUSE_AND_NONFATAL_FOLDER_PASS',flush=True)

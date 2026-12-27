@@ -56,9 +56,9 @@ def prepare_optimizer(job):
     if not isinstance(values,dict):
         raise ValueError('Optimizer JSON must be an object of native parameter names and values')
     if __package__:
-        from .training_options import PROFILES, FIELDS, validate
+        from .training_options import PROFILES, FIELDS, validate, validation_error
     else:
-        from training_options import PROFILES, FIELDS, validate
+        from training_options import PROFILES, FIELDS, validate, validation_error
     profile = PROFILES[job.get('strategy','mrnf')]
     managed = set(FIELDS) | {
         'iterations','strategy','max_cap','sh_degree','eval_steps','save_steps',
@@ -78,11 +78,12 @@ def prepare_optimizer(job):
         return False
     for name,value in values.items():
         if name in managed:
-            raise ValueError(f'Use the plugin controls for managed parameter: {name}')
+            raise LocalizedValueError('Use the plugin controls for managed parameter: {name}', name=name)
         if name not in profile or not valid(value,profile[name]):
-            raise ValueError(f'Unknown native parameter or invalid value: {name}')
+            raise LocalizedValueError('Unknown native parameter or invalid value: {name}', name=name)
     errors = validate(job.get('strategy','mrnf'),{**job.get('optimizer',{}),**values})
-    if errors:raise ValueError(' '.join(errors))
+    if errors:
+        raise validation_error(errors)
     job.setdefault('optimizer',{}).update(values)
     job['optimizer_overrides'] = values
 
@@ -470,10 +471,10 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
         raise ValueError("Choose the LichtFeld executable in Settings")
     if __package__:
         from .workflow import TRAINING_FIELDS
-        from .training_options import validate
+        from .training_options import validate, validation_error
     else:
         from workflow import TRAINING_FIELDS
-        from training_options import validate
+        from training_options import validate, validation_error
     unexpected = set(options) - set(TRAINING_FIELDS)
     if unexpected:
         raise ValueError("Capture and execution settings cannot override a reused dataset")
@@ -482,13 +483,13 @@ def restart_data(directory, options, *, backend, jobs_directory, connection_dire
     errors = validate(job.get("strategy", "mrnf"), job.get("optimizer", {}))
     schedule = job.get("optimizer_schedule", {})
     if schedule.get("refine_start", 0) >= schedule.get("refine_end", .95):
-        errors.append("Refinement start must precede its end")
+        errors.append("Refinement start must be before its end.")
     if schedule.get("growth_end", .5) > schedule.get("refine_end", .95):
-        errors.append("Growth must end before refinement ends")
+        errors.append("Growth end must be at or before refinement end")
     if job.get("use_normal_loss") and job.get("normal_start_fraction", .08) >= job.get("normal_end_fraction", 1):
-        errors.append("Normal supervision start must precede its end")
+        errors.append("Normal supervision start must be before its end.")
     if errors:
-        raise ValueError(" ".join(errors))
+        raise validation_error(errors)
     for key in ("resume", "resume_iteration", "capture_staging_file", "source_sha256", "optimizer_overrides", "capture_only", "export_parent"):
         job.pop(key, None)
     identifier = uuid.uuid4().hex

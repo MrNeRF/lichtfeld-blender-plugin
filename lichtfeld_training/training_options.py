@@ -4,6 +4,11 @@
 import json
 from pathlib import Path
 
+if __package__:
+    from .ui_text import LocalizedMessage
+else:
+    from ui_text import LocalizedMessage
+
 PROFILES = json.loads(Path(__file__).with_name('training_profiles.json').read_text(encoding='utf-8'))
 GROUPS = {
     'Learning rates': ('means_lr', 'means_lr_end', 'shs_lr', 'opacity_lr',
@@ -49,10 +54,20 @@ def validate(strategy, values):
             continue
         value = values[name]
         if value < 0 and not (strategy=='mrnf' and name in {'shs_lr','grow_fraction'} and value==-1):
-            errors.append(f'{name} must be nonnegative (-1 auto is MRNF only).')
+            errors.append(LocalizedMessage(
+                '{parameter} must be nonnegative (-1 auto is MRNF only).', parameter=name))
         if name in PROBABILITIES and value>1:
-            errors.append(f'{name} must not exceed 1.')
+            errors.append(LocalizedMessage('{parameter} must not exceed 1.', parameter=name))
     if values.get('use_exposure_correction') and any(values.get(k) for k in
             ('use_ppisp','use_bilateral_grid','ppisp_use_controller','ppisp_freeze_from_sidecar')):
         errors.append('Exposure correction replaces standalone PPISP and the bilateral grid.')
     return errors
+
+
+
+def validation_error(messages):
+    """Preserve individual diagnostics until the UI can translate them."""
+    values = {f'message_{index}': message if isinstance(message, LocalizedMessage) else LocalizedMessage(message)
+              for index, message in enumerate(messages)}
+    template = ' '.join('{' + name + '}' for name in values)
+    return ValueError(LocalizedMessage(template, **values))
