@@ -403,11 +403,13 @@ class LF_OT_camera_report(bpy.types.Operator):
                     draw_camera_row(layout, name, ' · ' + format_distance(context.scene, distance))
                 if len(nearby) > 5:
                     layout.label(text='Showing the 5 closest cameras')
-            layout.label(text='Checked distance: ' + format_distance(context.scene, report['clearance']))
+            layout.label(text=translate("Checked distance: {distance}",
+                                        distance=format_distance(context.scene, report['clearance'])), translate=False)
         layout.prop(self, 'framing')
         if report is not None and report['framing']:
             if report['framing_note']:
-                draw_paragraph(layout, 'Framing (last check): ' + report['framing_note'], width, scale)
+                draw_paragraph(layout, translate("Framing (last check): {note}",
+                                                 note=translate(report['framing_note'])), width, scale)
             else:
                 outside = report['outside']
                 count = report['outside_count']
@@ -429,7 +431,8 @@ class LF_OT_camera_report(bpy.types.Operator):
         layout.prop(self, 'coverage')
         if report is not None and report['coverage']:
             if report['coverage_note']:
-                draw_paragraph(layout, 'Coverage (last check): ' + report['coverage_note'], width, scale)
+                draw_paragraph(layout, translate("Coverage (last check): {note}",
+                                                 note=translate(report['coverage_note'])), width, scale)
             elif report['sampled'] is not None:
                 (unseen, similar, diverse), uncovered = report['sampled']
                 box = layout.box()
