@@ -31,13 +31,18 @@ ui_text = extension.ui_text
 operator_types = []
 enum_labels = set()
 enum_tips = set()
-for cls in extension._CLASSES:
+property_tips = set()
+for cls in extension._CLASSES + (extension.animation_preview.SequenceFrame, extension.animation_preview.SequenceSource):
     if issubclass(cls, bpy.types.Operator):
         namespace, name = cls.bl_idname.split(".", 1)
         operator_types.append(getattr(getattr(bpy.ops, namespace), name).get_rna_type())
     for name in getattr(cls, "__annotations__", {}):
         prop = cls.bl_rna.properties.get(name)
-        if prop is None or prop.is_hidden or prop.type != 'ENUM':
+        if prop is None or prop.is_hidden:
+            continue
+        if any(char.isalpha() for char in prop.description):
+            property_tips.add((prop.description, prop.translation_context))
+        if prop.type != 'ENUM':
             continue
         enum_labels.update((item.name, prop.translation_context) for item in prop.enum_items
                            if any(char.isalpha() for char in item.name))
@@ -99,7 +104,7 @@ for index, locale in enumerate(ui_text.LOCALES):
         display = bpy.app.translations.pgettext_iface(label, context)
         if label not in enum_invariant | enum_shared.get(locale, set()):
             assert display != label, (locale, context, label)
-    for tip, context in enum_tips:
+    for tip, context in enum_tips | property_tips:
         assert bpy.app.translations.pgettext_tip(tip, context) != tip, (locale, context, tip)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
