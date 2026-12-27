@@ -375,6 +375,17 @@ assert not extension.rig_edit.live_root(rig)
 assert tuple(collection.objects) == objects_before
 assert all(obj.matrix_world == poses_before[obj.name] for obj in cameras)
 
+# Refuse to launch unsaved capture and report the instruction in the selected locale.
+view.language = 'it_IT'
+with patch.object(extension.ui_runtime, 'report_notice') as notice:
+    assert extension.LF_OT_start.launch(bpy.context, {"errors": []}) == {'CANCELLED'}
+    level, diagnostic = notice.call_args.args
+    assert level == 'ERROR'
+    expected = "Save the .blend first. Background capture uses that exact saved revision."
+    assert diagnostic == expected
+    assert ui_text.translate(diagnostic) == catalog[expected][ui_text.LOCALES.index("it_IT")]
+assert not rig.running and not rig.job_directory
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}

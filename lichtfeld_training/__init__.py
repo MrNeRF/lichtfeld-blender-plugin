@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import LocalizedMessage, draw_disclosure, draw_paragraph, register_translations, translate, translate_error, translate_tip, unregister_translations
+from .ui_text import LocalizedMessage, draw_disclosure, draw_paragraph, error_message, register_translations, translate, translate_error, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -1622,10 +1622,10 @@ class LF_OT_start(bpy.types.Operator):
                 return True
             errors = preflight.issues(preflight.cached(context, preferences(context)))
             if errors:
-                cls.poll_message_set(errors[0])
+                cls.poll_message_set(translate(errors[0]))
             return not errors
         except ValueError as error:
-            cls.poll_message_set(str(error))
+            cls.poll_message_set(translate_error(error))
             return False
 
     @staticmethod
@@ -1638,14 +1638,14 @@ class LF_OT_start(bpy.types.Operator):
             if capture["errors"]:
                 raise ValueError(" ".join(translate(message) for message in capture["errors"]))
             if not export_directory and not settings.refine_start < settings.refine_end:
-                raise ValueError("Refinement start must be before its end")
+                raise ValueError("Refinement start must be before its end.")
             if not export_directory and settings.growth_end > settings.refine_end:
                 raise ValueError("Growth end must be at or before refinement end")
             errors = training_options.validate(settings.strategy, training_options.optimizer_values(settings))
             if errors and not export_directory:
-                raise ValueError(" ".join(errors))
+                raise ValueError(" ".join(translate(message) for message in errors))
             if not export_directory and settings.use_normal_loss and not settings.normal_start_fraction < settings.normal_end_fraction:
-                raise ValueError("Normal supervision start must be before its end")
+                raise ValueError("Normal supervision start must be before its end.")
             job = capture_job(context, capture, sequence=workflow.capture_sequence(settings),
                               export_only=bool(export_directory))
             root = Path(job["root"])
@@ -1674,8 +1674,8 @@ class LF_OT_start(bpy.types.Operator):
                   "LichtFeld: capture and training started in the background", flush=True)
             return {"FINISHED"}
         except Exception as error:
-            ui_runtime.fail(context.scene, str(error))
-            ui_runtime.report_notice('ERROR', str(error))
+            ui_runtime.fail(context.scene, error_message(error))
+            ui_runtime.report_notice('ERROR', error_message(error))
             return {"CANCELLED"}
 
 
@@ -1736,7 +1736,7 @@ class LF_OT_start(bpy.types.Operator):
                 return {"CANCELLED"} if settings.detail and not settings.running else {"FINISHED"}
             except Exception as error:
                 ui_runtime.fail(scene, str(error))
-                self.report({"ERROR"}, translate(str(error)))
+                self.report({"ERROR"}, translate_error(error))
                 return {"CANCELLED"}
         settings.operation_busy = True
         settings.status = "Checking capture"

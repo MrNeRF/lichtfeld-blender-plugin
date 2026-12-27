@@ -9,7 +9,7 @@ import uuid
 import bpy
 from mathutils import Matrix
 from .session_reader import Observer, blender_fields
-from .ui_text import error_message, render_diagnostic, translate
+from .ui_text import LocalizedMessage, error_message, render_diagnostic, translate
 from .visibility import set_hidden, source_steps, object_steps
 from .session_geometry import source_model_transform
 
@@ -44,6 +44,8 @@ def counter(value):
 def report_notice(level, message):
     """Report from a fresh operator, never through an expired caller's RNA."""
     try:
+        if isinstance(message, LocalizedMessage):
+            message = translate(message)
         bpy.ops.lichtfeld.report_notice('EXEC_DEFAULT', level=level, message=str(message))
     except (RuntimeError, AttributeError):
         # ERROR reports can raise after Blender has already shown the report;
