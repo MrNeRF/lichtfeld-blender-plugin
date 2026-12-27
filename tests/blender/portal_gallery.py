@@ -125,12 +125,20 @@ with TemporaryDirectory() as directory:
                 except ValueError as error:
                     assert "Update LichtFeld Studio" in str(error)
                 assert not downloads
+            runtime._run("import", (identifier, str(executable)), runtime.cancel, runtime.serial)
+            failure = runtime.snapshot()
+            assert failure["phase"] == "failed"
+            log_path = str(cache / "last-export.log")
+            assert log_path in failure["details"] and (cache / "last-export.log").is_file()
+            view = bpy.context.preferences.view
+            old_language, old_translation = view.language, view.use_translate_interface
+            view.use_translate_interface = True
+            view.language = "it_IT"
             try:
-                runtime._download(identifier, str(executable), cancel=runtime.cancel)
-                raise AssertionError("A failed conversion was imported")
-            except ValueError as error:
-                assert "could not convert this project" in str(error)
-                assert (cache / "last-export.log").is_file()
+                message = extension.ui_text.translate(failure["message"])
+                assert message == "LichtFeld Studio non " + chr(232) + " riuscito a convertire questo progetto. Consulta " + log_path, message
+            finally:
+                view.language, view.use_translate_interface = old_language, old_translation
             exporter_fails = False
             runtime._download(identifier, str(executable), cancel=runtime.cancel)
         assert calls[-1][:2] == ["convert", "--no-provenance"]
