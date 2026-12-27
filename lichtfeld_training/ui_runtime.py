@@ -287,7 +287,7 @@ class Binding:
                 assign(settings, "dataset_job_directory", status["export_directory"])
                 details.append(translate("Dataset: {path}", path=status["export_directory"]))
         if status.get("supervision"):
-            details.append(status["supervision"])
+            details.append(translate(render_diagnostic(status["supervision"], status.get("supervision_translation"))))
         best = status.get("best") or status.get("result")
         if best:
             label = ("Best evaluated snapshot: step {step:,}" if best.get("score")

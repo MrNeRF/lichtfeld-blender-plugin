@@ -111,14 +111,17 @@ with patch.object(ui, "Observer", FakeObserver):
     old_language, old_translation = view.language, view.use_translate_interface
     view.use_translate_interface = True
     view.language = 'it_IT'
+    supervision = ext.ui_text.LocalizedMessage("Depth active: {count} anchored views", count=24)
     good.reader.status.update(control_available=False, pending_command="pause",
-                              command_error="Studio / exact diagnostic")
+                              command_error="Studio / exact diagnostic", supervision=str(supervision),
+                              supervision_translation=ext.ui_text.diagnostic_translation(supervision))
     ui.tick()
     detail = second.lichtfeld_training.detail
     assert "Passo di addestramento 3 / 10" in detail
     assert "Sola lettura: Controllo non disponibile" in detail
     assert "Controllo: Studio / exact diagnostic" in detail
     assert "Comando richiesto: Pausa" in detail
+    assert "Profondit" + chr(224) + " attiva: 24 viste con ancoraggio" in detail
     view.language, view.use_translate_interface = old_language, old_translation
     assert ui.tick() == .02
     recovered = ui.reconnect(scene)

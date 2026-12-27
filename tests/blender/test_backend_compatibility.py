@@ -18,6 +18,7 @@ package.__path__ = [str(SOURCE)]
 sys.modules[package.__name__] = package
 core = importlib.import_module(package.__name__ + '.bridge_core')
 control = importlib.import_module(package.__name__ + '.job_control')
+ui_text = importlib.import_module(package.__name__ + '.ui_text')
 geometry = importlib.import_module('lichtfeld_sessions.geometry')
 jobs = importlib.import_module(package.__name__ + '.jobs')
 
@@ -112,6 +113,7 @@ class NativeCompatibility(unittest.TestCase):
         tree = ast.parse((SOURCE / 'backend_hook.py').read_text(encoding='utf-8'))
         node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'TrainingBridge')
         namespace = {'time': time, 'math': __import__('math'), 'session_geometry': geometry,
+                     'LocalizedMessage': ui_text.LocalizedMessage, 'diagnostic_translation': ui_text.diagnostic_translation,
                      'lf': Mock(), 'metric_at': lambda *args: None, 'Path': Path,
                      'read_dataset_json': core.read_dataset_json, 'read_json': core.read_json,
                      'validate_command': control.validate_command, 'atomic_json': core.atomic_json,
@@ -250,6 +252,9 @@ class NativeCompatibility(unittest.TestCase):
                 if accepted:
                     self.assertFalse(bridge.error)
                     self.assertEqual(bridge.supervision, f'Depth active: {count} anchored views')
+                    raw = str(bridge.supervision)
+                    metadata = json.loads(json.dumps(ui_text.diagnostic_translation(bridge.supervision)))
+                    self.assertEqual(ui_text.render_diagnostic(raw, metadata).values, {'count': count})
                     namespace['lf'].session.return_value.request_stop.assert_not_called()
                 else:
                     self.assertIn('could not be anchored', bridge.error)
