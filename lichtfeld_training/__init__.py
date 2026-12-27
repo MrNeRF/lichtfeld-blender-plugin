@@ -2858,7 +2858,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         if reference.objects:
             entry = reference.objects[0]
             name = entry.object.name if entry.object else 'Missing: ' + entry.name
-            box.label(text=name + (f' (+{len(reference.objects)-1:,})' if len(reference.objects) > 1 else ''))
+            box.label(text=name + (f' (+{len(reference.objects)-1:,})' if len(reference.objects) > 1 else ''), translate=False)
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')

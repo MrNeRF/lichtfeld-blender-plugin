@@ -319,6 +319,25 @@ except ValueError as error:
 else:
     raise AssertionError("Corrupt PLY was accepted")
 
+# An evaluated guide with no usable path must report the same diagnostic in every locale.
+guide_data = bpy.data.curves.new("Guide", 'CURVE')
+guide_data.dimensions = '3D'
+guide_data.splines.new('POLY')
+guide = bpy.data.objects.new("Guide", guide_data)
+bpy.context.scene.collection.objects.link(guide)
+try:
+    list(extension.rig_path.positions(bpy.context, guide, 4))
+except ValueError as error:
+    expected = "The evaluated curve has no usable path"
+    assert str(error) == expected
+    for index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        assert ui_text.translate_error(error) == catalog[expected][index]
+else:
+    raise AssertionError("A one-point path guide was accepted")
+assert bpy.data.objects.get("Guide") == guide
+assert len(guide_data.splines[0].points) == 1
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
