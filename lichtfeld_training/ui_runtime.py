@@ -274,42 +274,54 @@ class Binding:
         assign(settings, "status", phase.replace("_", " ").capitalize())
         step = counter(status.get("iteration", 0))
         total = counter(status.get("iterations", status.get("job", {}).get("iterations", 0)))
-        details = ([f"Training step {step:,}" + (f" / {total:,}" if total else "")]
-                   if 'iteration' in status else [])
+        details = []
+        if 'iteration' in status:
+            if total:
+                details.append(translate("Training step {step:,} / {total:,}", step=step, total=total))
+            else:
+                details.append(translate("Training step {step:,}", step=step))
         if status.get("job", {}).get("capture_only"):
             details = [translate(render_diagnostic(
                 status.get("message", "Dataset capture only; no training"), status.get("message_translation")))]
             if status.get("export_directory"):
                 assign(settings, "dataset_job_directory", status["export_directory"])
-                details.append("Dataset: " + status["export_directory"])
+                details.append(translate("Dataset: {path}", path=status["export_directory"]))
         if status.get("supervision"):
             details.append(status["supervision"])
         best = status.get("best") or status.get("result")
         if best:
-            label = "Best evaluated" if best.get("score") else "Last/final valid"
-            details.append(f"{label} snapshot: step {counter(best.get('iteration')):,}")
+            label = ("Best evaluated snapshot: step {step:,}" if best.get("score")
+                     else "Last/final valid snapshot: step {step:,}")
+            details.append(translate(label, step=counter(best.get("iteration"))))
         if settings.result_object and not settings.result_object.is_property_set("lichtfeld_sequence"):
-            details.append(f"Shown: step {counter(settings.result_object.get('lichtfeld_iteration', 0)):,}")
+            details.append(translate("Shown: step {step:,}",
+                                     step=counter(settings.result_object.get("lichtfeld_iteration", 0))))
             shown = counter(settings.result_object.get("lichtfeld_count", 0))
             available = 0 if phase in {"completed", "stopped", "failed"} else counter(status.get("count", 0))
-            details.append(f"{shown:,} / {available:,} Gaussians" if available else f"{shown:,} Gaussians")
+            label = "Gaussians shown: {shown:,} / {available:,}" if available else "Gaussians shown: {shown:,}"
+            details.append(translate(label, shown=shown, available=available))
             if phase in {"training", "paused"} and not status.get("job", {}).get("full_preview", False):
                 degree = status.get("job", {}).get("preview_sh_degree", 1)
-                details.append(f"Limited preview: SH limit {degree}; saved results keep full quality")
+                details.append(translate("Limited preview: SH limit {degree}; saved results keep full quality",
+                                         degree=degree))
         if status.get("checkpoint_available"):
-            details.append("Resume checkpoint available (.licht)")
+            details.append(translate("Resume checkpoint available (.licht)"))
         if not self.reader.external and "control_available" in status and not status["control_available"]:
-            details.append("Read only: " + str(status.get("control_reason") or "Control unavailable"))
+            reason = translate(str(status.get("control_reason") or "Control unavailable"))
+            details.append(translate("Read only: {detail}", detail=reason))
         if status.get("command_error"):
-            details.append("Control: " + str(status["command_error"]))
-        if status.get("pending_command"):
-            details.append("Requested: " + status["pending_command"])
+            details.append(translate("Control: {detail}", detail=translate(str(status["command_error"]))))
+        if action := status.get("pending_command"):
+            label = {"pause": "Pause", "resume": "Resume", "stop": "Stop and save",
+                     "preview_off": "Freeze preview", "preview_on": "Resume preview"}.get(action)
+            details.append(translate("Requested: {action}", action=translate(label) if label else action))
         if phase == "finalizing capture":
-            details = ["Images rendered; preparing initialization points and camera metadata"]
+            details = [translate("Images rendered; preparing initialization points and camera metadata")]
         if phase == "rendering":
             capture = status.get("capture", {})
             capture_total = capture.get("total", len(status.get("job", {}).get("cameras", [])))
-            details = [f"Rendering view {capture.get('done', 0)} of {capture_total}"]
+            details = [translate("Rendering view {done} of {total}",
+                                 done=capture.get("done", 0), total=capture_total)]
             assign(settings, "progress", min(1, counter(capture.get("done", 0)) / max(1, counter(capture_total))))
         elif phase == "training animation":
             animation_step = step if status.get("temporal") else counter(status.get("animation_step", 0))
@@ -317,7 +329,8 @@ class Binding:
             details = [translate(render_diagnostic(
                 status.get("message", "Training animation"), status.get("message_translation")))]
             if animation_steps:
-                details.append(f"Step {animation_step:,} / {animation_steps:,}")
+                details.append(translate("Step {step} / {total}",
+                                         step=f"{animation_step:,}", total=f"{animation_steps:,}"))
             assign(settings, "progress", min(1, animation_step / max(1, animation_steps)))
         else:
             assign(settings, "progress", min(1, step / max(1, total)) if total else 0)
