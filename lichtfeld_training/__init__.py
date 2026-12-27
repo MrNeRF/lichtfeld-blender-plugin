@@ -1452,7 +1452,7 @@ class LF_OT_read_rig(bpy.types.Operator):
             rig_edit.copy_reference(collection.lichtfeld_rig_reference, s.rig_reference)
             s.rig_parameter_source = collection
         except (ValueError, TypeError, KeyError) as error:
-            self.report({"ERROR"}, "Invalid rig metadata: " + str(error))
+            self.report({"ERROR"}, translate("Invalid rig metadata: {detail}", detail=translate_error(error)))
             return {"CANCELLED"}
         return {"FINISHED"}
 

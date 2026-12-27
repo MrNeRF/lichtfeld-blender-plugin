@@ -6,6 +6,7 @@ import math
 import struct
 import bpy
 from mathutils import Vector
+from .ui_text import LocalizedValueError
 from .visibility import object_steps
 
 AIM = "LichtFeld Aim"
@@ -501,13 +502,13 @@ def decode_recipe(encoded):
                  'rig_station_views', 'rig_station_sweep', 'rig_station_min', 'rig_station_max', 'rig_station_rows'):
         if name not in values:continue
         value=values[name]
-        if type(value) not in (int,float) or not math.isfinite(value):raise ValueError("Invalid rig number: "+name)
+        if type(value) not in (int,float) or not math.isfinite(value):raise LocalizedValueError("Invalid rig number: {parameter}", parameter=name)
         if name in {"views","rig_rings","rig_variation_seed","rig_station_views","rig_station_rows","rig_grid_columns","rig_grid_rows","rig_distance_layers"} and type(value) is not int:raise ValueError("Invalid rig count or seed")
         # RNA owns both the bounds and their float32 representation. Metadata
         # must accept what the native controls write, without a second table.
         prop = properties[name]
         if not prop.hard_min <= value <= prop.hard_max:
-            raise ValueError("Rig parameter outside its range: "+name)
+            raise LocalizedValueError("Rig parameter outside its range: {parameter}", parameter=name)
     for name, valid in (("rig_mode",{"SPHERE","HEMISPHERE","RINGS","PATH","MESH"}),
                         ("rig_orientation",{"TARGET","TANGENT","PANORAMA"}),
                         ("rig_radial_orientation",{"TARGET","PANORAMA"}),
@@ -517,7 +518,7 @@ def decode_recipe(encoded):
                         ("rig_mesh_distribution",{"SURFACE","FACES","GRID"}),
                         ("rig_mesh_orientation",{"INWARD","OUTWARD","TARGET"}),
                         ("aim_mode",{"SOURCE","OBJECT","CURSOR","POSITION","VIEWPORT"})):
-        if name in values and values[name] not in valid:raise ValueError("Unknown rig mode: "+name)
+        if name in values and values[name] not in valid:raise LocalizedValueError("Unknown rig mode: {parameter}", parameter=name)
     for name in ("aim_position","aim_offset"):
         if name in values and (not isinstance(values[name],list) or len(values[name])!=3 or
                 any(type(v) not in (int,float) or not math.isfinite(v) for v in values[name])):

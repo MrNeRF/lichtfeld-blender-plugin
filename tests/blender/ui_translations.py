@@ -206,6 +206,24 @@ assert dataset.dataset_coverage == catalog[
     "Subject: {coverage:.0%} of image pixels. Consider moving the rig closer."
 ][turkish].format(coverage=0.05)
 
+rig.rig_custom_layer_spacing = False
+rig.rig_distance_layers = 1
+assert bpy.ops.lichtfeld.create_rig() == {'FINISHED'}
+collection = rig.camera_collection
+original_recipe = collection["lichtfeld_rig_recipe"]
+corrupt_recipe = json.loads(original_recipe)
+corrupt_recipe["rig_path_spacing"] = -1
+collection["lichtfeld_rig_recipe"] = json.dumps(corrupt_recipe)
+try:
+    bpy.ops.lichtfeld.read_rig()
+except RuntimeError as error:
+    detail = catalog["Rig parameter outside its range: {parameter}"][turkish].format(parameter="rig_path_spacing")
+    assert catalog["Invalid rig metadata: {detail}"][turkish].format(detail=detail) in str(error), error
+else:
+    raise AssertionError("Invalid metadata was accepted")
+assert collection["lichtfeld_rig_recipe"] == json.dumps(corrupt_recipe)
+collection["lichtfeld_rig_recipe"] = original_recipe
+
 animation = extension.animation_preview
 with (patch.object(animation.jobs, "read_job", return_value={"animation": {"frames": [{"frame": 42, "ordinal": 0}]}}),
       patch.object(animation, "read_dataset_json", return_value={"frame_000001": {}})):
