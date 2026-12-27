@@ -15,6 +15,7 @@ CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'N
 # Workspace enum tooltips use the same context as its tab labels.
 CONTEXT_ONLY |= {
     'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only',
+    'Sample the curve by count or maximum world-space distance',
     'Train without the captured foreground mask',
     'Enforce the captured foreground alpha',
     'Ignore pixels outside the captured foreground',

@@ -13,6 +13,7 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 view = bpy.context.preferences.view
 view.use_translate_interface = True
+view.use_translate_tooltips = True
 registration = runpy.run_path(str(root / "lichtfeld_training" / "ui_text.py"))
 native_labels = {}
 for locale in registration["LOCALES"]:
@@ -59,6 +60,10 @@ for index, locale in enumerate(ui_text.LOCALES):
     for key, native in native_labels[locale].items():
         assert bpy.app.translations.pgettext_iface(key) == native, (locale, key)
         assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][index], (locale, key)
+    for property_name in ("capture_region_object", "rig_auto_fit", "rig_radius", "rig_distance_layers",
+                          "rig_nearest_percent", "rig_custom_layer_spacing", "animation_step", "rig_path_sampling"):
+        prop = bpy.context.scene.lichtfeld_training.bl_rna.properties[property_name]
+        assert bpy.app.translations.pgettext_tip(prop.description, prop.translation_context) == catalog[prop.description][index], (locale, property_name)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
