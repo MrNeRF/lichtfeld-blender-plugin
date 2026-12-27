@@ -22,6 +22,11 @@ catalog = json.loads((root / module / "ui_translations.json").read_text(encoding
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
 job_messages = (
+    "Check installation again",
+    "Saved images",
+    "Reading LichtFeld account…",
+    "Canceling connection…",
+    "Back to previous job",
     "Evaluate model",
     "Use reserved views to evaluate the model",
     "Automatically limited",
