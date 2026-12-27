@@ -9,7 +9,7 @@ import numpy as np
 from bpy.props import BoolProperty, FloatProperty
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
-from .ui_text import CONTEXT as UI_CONTEXT
+from .ui_text import LocalizedMessage, CONTEXT as UI_CONTEXT
 from . import preflight, rig_geometry, rig_edit, capture_preview, capture_settings
 from .ui_text import draw_paragraph, translate
 from .visibility import object_steps
@@ -371,7 +371,8 @@ class LF_OT_camera_report(bpy.types.Operator):
             for message, name in issues[:8]:
                 body = layout.column(align=True)
                 draw_camera_row(body, name)
-                reason = message.removeprefix(f'Camera {name}: ')
+                reason = (message.values["reason"] if isinstance(message, LocalizedMessage)
+                          else message.removeprefix(f"Camera {name}: "))
                 draw_paragraph(body, translate("Issue: {reason}", reason=translate(reason)), width, scale)
             if len(issues) > 8:
                 layout.label(text=translate("Showing 8 of {count:,} issues", count=len(issues)))

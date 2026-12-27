@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, translate_error, translate_tip, unregister_translations
+from .ui_text import LocalizedMessage, draw_disclosure, draw_paragraph, register_translations, translate, translate_error, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -921,7 +921,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
             path_curve = settings.rig_curve
             if settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame != 'TARGET' and path_curve:
                 frame = capture_settings.rigid_frame(path_curve.evaluated_get(depsgraph).matrix_world.copy(),
-                    f'Panorama guide {path_curve.name}', shear_hint='apply scale on the guide and inspect rotated parents')
+                    LocalizedMessage("Panorama guide {name}", name=path_curve.name), shear_hint='apply scale on the guide and inspect rotated parents')
                 path_rotation = frame.to_quaternion().normalized()
             explicit = settings.rig_path_sampling == 'POINTS'
             if explicit and (settings.rig_path_link or settings.rig_orientation == 'TANGENT' or
@@ -1636,7 +1636,7 @@ class LF_OT_start(bpy.types.Operator):
             if not bpy.data.filepath or bpy.data.is_dirty:
                 raise ValueError("Save the .blend first. Background capture uses that exact saved revision.")
             if capture["errors"]:
-                raise ValueError(" ".join(capture["errors"]))
+                raise ValueError(" ".join(translate(message) for message in capture["errors"]))
             if not export_directory and not settings.refine_start < settings.refine_end:
                 raise ValueError("Refinement start must be before its end")
             if not export_directory and settings.growth_end > settings.refine_end:

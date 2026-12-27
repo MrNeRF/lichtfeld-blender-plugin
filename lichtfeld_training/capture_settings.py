@@ -3,6 +3,11 @@
 """One capture contract for rendering, calibration, rig fitting and framing."""
 import math
 
+if __package__:
+    from .ui_text import LocalizedMessage, LocalizedValueError
+else:
+    from ui_text import LocalizedMessage, LocalizedValueError
+
 MIN_VIEWS = 4
 MAX_VIEWS = 10000
 TEST_IMAGE = 'test-render.png'
@@ -20,7 +25,9 @@ CAMERA_FIELDS = ('override_optics', 'capture_lens', 'capture_sensor_width', 'cap
 def validate_view_count(count, *, single_render=False):
     minimum, maximum = (1, 1) if single_render else (MIN_VIEWS, MAX_VIEWS)
     if type(count) is not int or not minimum <= count <= maximum:
-        raise ValueError('Choose one capture camera' if single_render else f'Capture needs {MIN_VIEWS}–{MAX_VIEWS:,} views')
+        if single_render:
+            raise ValueError('Choose one capture camera')
+        raise LocalizedValueError("Capture needs {minimum}–{maximum:,} views", minimum=MIN_VIEWS, maximum=MAX_VIEWS)
 
 
 def validate_format(value):
@@ -119,24 +126,30 @@ def apply_camera(data, value):
 def camera_pose(camera, graph):
     """Match Blender's scale-free camera frame; reject non-rigid calibration."""
     evaluated = camera.evaluated_get(graph)
+    label = LocalizedMessage("Camera {name}", name=camera.name)
     if evaluated.data.type != 'PERSP':
-        raise ValueError(f'Camera {camera.name}: capture requires a Perspective camera')
-    return rigid_frame(evaluated.matrix_world.copy(), f'Camera {camera.name}',
+        reason = LocalizedMessage("capture requires a Perspective camera")
+        raise LocalizedValueError("{label}: {reason}", label=label, reason=reason)
+    return rigid_frame(evaluated.matrix_world.copy(), label,
                        shear_hint='apply rig changes after guide scaling, or inspect camera parents')
 
 
 def rigid_frame(matrix, label, *, shear_hint):
     """Scale-free, right-handed frame shared by capture cameras and rig guides."""
     if any(not math.isfinite(value) for row in matrix for value in row):
-        raise ValueError(f'{label}: transform contains non-finite values')
+        reason = LocalizedMessage("transform contains non-finite values")
+        raise LocalizedValueError("{label}: {reason}", label=label, reason=reason)
     axes = [matrix.to_3x3().col[index].copy() for index in range(3)]
     if any(not math.isfinite(axis.length) or axis.length < 1e-8 for axis in axes):
-        raise ValueError(f'{label}: zero or near-zero scale; inspect scale and parents')
+        reason = LocalizedMessage("zero or near-zero scale; inspect scale and parents")
+        raise LocalizedValueError("{label}: {reason}", label=label, reason=reason)
     axes = [axis.normalized() for axis in axes]
     if any(abs(axes[a].dot(axes[b])) > 1e-5 for a, b in ((0, 1), (0, 2), (1, 2))):
-        raise ValueError(f'{label}: sheared transform; {shear_hint}')
+        reason = LocalizedMessage("sheared transform; {shear_hint}", shear_hint=LocalizedMessage(shear_hint))
+        raise LocalizedValueError("{label}: {reason}", label=label, reason=reason)
     if axes[0].cross(axes[1]).dot(axes[2]) < 0:
-        raise ValueError(f'{label}: mirrored transform; inspect scale and parents')
+        reason = LocalizedMessage("mirrored transform; inspect scale and parents")
+        raise LocalizedValueError("{label}: {reason}", label=label, reason=reason)
     return matrix.normalized()
 
 

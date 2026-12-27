@@ -223,6 +223,22 @@ else:
     raise AssertionError("Invalid metadata was accepted")
 assert collection["lichtfeld_rig_recipe"] == json.dumps(corrupt_recipe)
 collection["lichtfeld_rig_recipe"] = original_recipe
+camera = next(obj for obj in collection.objects if obj.type == "CAMERA")
+camera.name = "Portrait"
+camera.data.type = 'ORTHO'
+checks = extension.preflight.camera_checks(bpy.context)
+try:
+    while True:
+        next(checks)
+except StopIteration as exhausted:
+    diagnostics = exhausted.value["camera_issues"]
+assert list(diagnostics.values()) == ["Portrait"]
+raw = next(iter(diagnostics))
+assert raw == "Camera Portrait: capture requires a Perspective camera"
+label = catalog["Camera {name}"][turkish].format(name="Portrait")
+issue = catalog["capture requires a Perspective camera"][turkish]
+assert ui_text.translate(raw) == f"{label}: {issue}"
+camera.data.type = 'PERSP'
 
 animation = extension.animation_preview
 with (patch.object(animation.jobs, "read_job", return_value={"animation": {"frames": [{"frame": 42, "ordinal": 0}]}}),

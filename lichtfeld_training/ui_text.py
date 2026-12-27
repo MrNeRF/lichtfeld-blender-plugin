@@ -60,24 +60,40 @@ def unregister_translations(module_name):
     translations.unregister(module_name)
 
 
-def translate(text, *, context=None, **values):
-    from bpy.app.translations import pgettext_iface
+class LocalizedMessage(str):
+    """Keep the English diagnostic usable as text until Blender displays it."""
 
-    message = pgettext_iface(text, context)
-    return message.format(**values) if values else message
+    def __new__(cls, template, **values):
+        value = super().__new__(cls, template.format(**values))
+        value.template = template
+        value.values = values
+        return value
 
 
 class LocalizedValueError(ValueError):
     def __init__(self, message, **values):
-        super().__init__(message.format(**values))
-        self.message = message
-        self.values = values
+        super().__init__(LocalizedMessage(message, **values))
+
+
+def error_message(error):
+    return error.args[0] if isinstance(error, LocalizedValueError) else str(error)
+
+
+def translate(text, *, context=None, **values):
+    from bpy.app.translations import pgettext_iface
+
+    if isinstance(text, LocalizedMessage):
+        return translate(text.template, context=context, **text.values)
+    message = pgettext_iface(text, context)
+    if values:
+        values = {key: translate(value) if isinstance(value, LocalizedMessage) else value
+                  for key, value in values.items()}
+        return message.format(**values)
+    return message
 
 
 def translate_error(error):
-    if isinstance(error, LocalizedValueError):
-        return translate(error.message, **error.values)
-    return translate(str(error))
+    return translate(error_message(error))
 
 
 def translate_tip(text):
@@ -133,5 +149,5 @@ def draw_paragraph(container, text, region_width, ui_scale=1.0):
     measure = lambda value: blf.dimensions(0, value)[0]
     column = container.column(align=True)
     column.scale_y = .85
-    for line in wrap_pixels(translate(str(text)), max(80, region_width - 56 * ui_scale), measure):
+    for line in wrap_pixels(translate(text if isinstance(text, str) else str(text)), max(80, region_width - 56 * ui_scale), measure):
         column.label(text=line, translate=False)
