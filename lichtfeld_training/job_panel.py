@@ -3,7 +3,7 @@
 """Stable job controls: snapshot staging is deliberately absent from UI policy."""
 from pathlib import Path
 from . import workflow, scene_render
-from .ui_text import CONTEXT, draw_disclosure, translate
+from .ui_text import CONTEXT, CONTEXT_ONLY, draw_disclosure, translate
 
 
 def draw(layout, context, settings, status, reader_error, wrapped, color_view=False, status_error=False, reader_stopped=False):
@@ -26,13 +26,15 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     command = "lichtfeld.color_view_command" if color_view else "lichtfeld.training_command"
     heading = ("Training continues · viewing only" if phase == 'controller lost' and status.get('backend_alive') else
                workflow.status_label(phase))
-    job.label(text="Connected trainer · Read only" if external else
-                   "Dataset export" if capture_only and not animation else heading, icon="LINKED" if external else "RENDER_STILL")
+    title = "Connected trainer · Read only" if external else "Dataset export" if capture_only and not animation else heading
+    job.label(text=title, text_ctxt=CONTEXT if title in CONTEXT_ONLY else "",
+              icon="LINKED" if external else "RENDER_STILL")
     completed_sequence = animation and phase == "completed" and status.get("sequence_frames")
     if animation and status.get("message") and not completed_sequence:
         wrapped(job, status["message"])
     if external or (capture_only and not animation):
-        job.label(text=workflow.status_label(phase))
+        phase_label = workflow.status_label(phase)
+        job.label(text=phase_label, text_ctxt=CONTEXT if phase_label in CONTEXT_ONLY else "")
     job_error = status.get('error') or (settings.detail if not status and phase == 'failed' else '')
     if job_error:
         job.label(text='Job needs attention', icon='ERROR')

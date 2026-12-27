@@ -2563,7 +2563,7 @@ def draw_training_controls(setup, settings, wrapped):
             box.label(text=str(error), icon="ERROR")
     else:
         box.prop(settings, "iterations", text="Steps", text_ctxt=UI_CONTEXT)
-    box.prop(settings, "max_points", text="Gaussians")
+    box.prop(settings, "max_points", text="Gaussians", text_ctxt=UI_CONTEXT)
     box.prop(settings, "sh_degree", text="SH degree")
     method = settings.bl_rna.properties['strategy'].enum_items[settings.strategy].name
     if settings.strategy != 'mrnf':
@@ -2943,7 +2943,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_station_shape')
         box.prop(settings, 'rig_station_views', text='Views/row' if settings.rig_station_shape == 'GRID' else 'Views/station')
         if settings.rig_station_shape in {'BAND', 'GRID', 'ELEVATION'}:
-            box.prop(settings, 'rig_station_sweep', text='Sweep')
+            box.prop(settings, 'rig_station_sweep', text='Sweep', text_ctxt=UI_CONTEXT)
         if settings.rig_station_shape == 'GRID':
             box.prop(settings, 'rig_station_rows')
         if settings.rig_station_shape in {'GRID', 'ELEVATION'}:
@@ -2951,13 +2951,14 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.prop(settings, 'rig_station_max', text='Max elevation')
         station_views = rig_geometry.station_view_count(settings.rig_station_views, settings.rig_station_shape, settings.rig_station_rows)
         if settings.rig_mode != 'PATH' or settings.rig_path_sampling == 'COUNT':
-            box.label(text=f'{settings.views:,} stations × {station_views:,} = {settings.views*station_views:,} cameras')
+            box.label(text=translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                     stations=settings.views, views=station_views, cameras=settings.views * station_views), translate=False)
             if settings.rig_station_shape in {'BAND', 'GRID'}:
                 box.operator('lichtfeld.panorama_density')
         elif settings.rig_path_sampling == 'POINTS' and settings.rig_curve:
             count = sum(len(spline.points) for spline in settings.rig_curve.data.splines)
-            station_label = 'station' if count == 1 else 'stations'
-            box.label(text=f'{count:,} {station_label} × {station_views:,} = {count*station_views:,} cameras')
+            box.label(text=translate("Stations: {stations:,} × {views:,} = {cameras:,} cameras",
+                                     stations=count, views=station_views, cameras=count * station_views), translate=False)
             requested = settings.rig_curve.get('lichtfeld_floor_station_count', 0)
             if requested and count < requested:
                 box.label(text=translate("{count:,} of {requested:,} requested stations", count=count, requested=requested), translate=False)
@@ -3013,7 +3014,7 @@ def draw_capture_options(box, context, settings, capture_only, wrapped):
     else:
         box.prop(settings, "seed_method", text="Points", text_ctxt=UI_CONTEXT)
     if details is not None:
-        details.label(text='View Layer: ' + context.view_layer.name)
+        details.label(text=translate("View Layer: {name}", name=context.view_layer.name), translate=False)
         details.prop(settings, "seed_points")
         mask_options = details.column(align=True)
         mask_options.use_property_split = False

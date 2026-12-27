@@ -9,7 +9,8 @@ from pathlib import Path
 CONTEXT = 'LichtFeld'
 CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foreground', 'Segment', 'Select', 'Capture / Train', 'Portal'}
 CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Points',
-                 'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates'}
+                 'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates', 'Gaussians', 'Sweep',
+                 'Completed', 'Paused', 'Preparing', 'Rendering', 'Starting', 'Stopped'}
 CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere'}
 LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS', 'tr_TR')
 

@@ -3,6 +3,7 @@
 """Exercise the actual Blender locale selection and registered extension catalog."""
 import importlib
 import json
+import runpy
 from pathlib import Path
 import sys
 
@@ -12,9 +13,13 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 view = bpy.context.preferences.view
 view.use_translate_interface = True
+registration = runpy.run_path(str(root / "lichtfeld_training" / "ui_text.py"))
+native_labels = {}
+for locale in registration["LOCALES"]:
+    view.language = locale
+    native_labels[locale] = {key: bpy.app.translations.pgettext_iface(key)
+                             for key in registration["CONTEXT_ONLY"]}
 view.language = 'zh_HANS'
-native_labels = {key: bpy.app.translations.pgettext_iface(key)
-                 for key in ("Portal", "Engine", "Points", "Revert")}
 
 module = "lichtfeld_training"
 assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
@@ -51,6 +56,9 @@ job_messages = (
 )
 for index, locale in enumerate(ui_text.LOCALES):
     view.language = locale
+    for key, native in native_labels[locale].items():
+        assert bpy.app.translations.pgettext_iface(key) == native, (locale, key)
+        assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][index], (locale, key)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
@@ -85,9 +93,6 @@ for prop in ("animation_range", "rig_path_sampling"):
     assert settings[prop].translation_context == ui_text.CONTEXT, prop
 
 view.language = 'zh_HANS'
-for key, native in native_labels.items():
-    assert bpy.app.translations.pgettext_iface(key) == native, key
-    assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][ui_text.LOCALES.index("zh_HANS")], key
 assert ui_text.translate('Portal', context=ui_text.CONTEXT) == 'Portal'
 
 view.language = 'en_US'
