@@ -9,7 +9,7 @@ from pathlib import Path
 CONTEXT = 'LichtFeld'
 CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foreground', 'Segment', 'Select', 'Capture / Train', 'Portal'}
 CONTEXT_SHARED = {'Automatic', 'Capture', 'None', 'Sphere'}
-LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS')
+LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS', 'tr_TR')
 
 
 def register_translations(module_name):
