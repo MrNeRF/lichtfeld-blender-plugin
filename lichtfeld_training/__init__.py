@@ -259,18 +259,18 @@ class LichtFeldPreferences(bpy.types.AddonPreferences):
         if self.backend_path:
             installation = preflight.environment(self, advisory=True)
             for line in textwrap.wrap(translate(installation['message']), width=70):
-                layout.label(text=line)
+                layout.label(text=line, translate=False)
             if warning := installation.get("temporal_warning"):
                 warning_box = layout.box()
-                for index, line in enumerate(textwrap.wrap(warning, width=70)):
-                    warning_box.label(text=line, icon="ERROR" if index == 0 else "BLANK1")
+                for index, line in enumerate(textwrap.wrap(translate(warning), width=70)):
+                    warning_box.label(text=line, translate=False, icon="ERROR" if index == 0 else "BLANK1")
         layout.prop(self, "jobs_directory")
-        for line in textwrap.wrap("Jobs: " + preflight.jobs_folder(self), width=70):
-            layout.label(text=line)
-        for line in textwrap.wrap("Training runs in a separate process. Closing Blender does not stop it.", width=70):
-            layout.label(text=line)
-        for line in textwrap.wrap("Reopen the saved project to reconnect, or use Open job if it is not listed.", width=70):
-            layout.label(text=line)
+        for line in textwrap.wrap(translate("Jobs: {path}", path=preflight.jobs_folder(self)), width=70):
+            layout.label(text=line, translate=False)
+        for line in textwrap.wrap(translate("Training runs in a separate process. Closing Blender does not stop it."), width=70):
+            layout.label(text=line, translate=False)
+        for line in textwrap.wrap(translate("Reopen the saved project to reconnect, or use Open job if it is not listed."), width=70):
+            layout.label(text=line, translate=False)
 
 
 class LichtFeldSourceRef(bpy.types.PropertyGroup):
@@ -679,7 +679,7 @@ class LF_OT_panorama_density(bpy.types.Operator):
         try:
             capture_settings.validate_view_count(total)
         except ValueError as error:
-            self.report({'ERROR'}, translate(str(error)))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         settings.rig_station_views = count
         return {'FINISHED'}
@@ -734,7 +734,7 @@ class _RigOperation:
                     for _ in self.cleanup():
                         pass
             except Exception as error:
-                self.report({'WARNING'}, translate('Rig cleanup interrupted: {detail}', detail=str(error)))
+                self.report({'WARNING'}, translate('Rig cleanup interrupted: {detail}', detail=error_message(error)))
             finally:
                 try:
                     self.scene.lichtfeld_training.operation_busy = False
@@ -1319,7 +1319,7 @@ class LF_OT_create_capture_region(bpy.types.Operator):
                     low, high = done.value
                     break
                 except ValueError as error:
-                    self.report({'ERROR'}, translate(str(error)))
+                    self.report({'ERROR'}, translate_error(error))
                     return {'CANCELLED'}
             center = (low + high) * .5
             # An ellipsoid with these radii encloses the entire source box.
@@ -1737,7 +1737,7 @@ class LF_OT_start(bpy.types.Operator):
                     pass
                 return {"CANCELLED"} if settings.detail and not settings.running else {"FINISHED"}
             except Exception as error:
-                ui_runtime.fail(scene, str(error))
+                ui_runtime.fail(scene, error_message(error))
                 self.report({"ERROR"}, translate_error(error))
                 return {"CANCELLED"}
         settings.operation_busy = True
@@ -1797,7 +1797,7 @@ class LF_OT_command(bpy.types.Operator):
             current.reader.commands.put(self.action)
             return {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, translate(str(error)))
+            self.report({"ERROR"}, translate_error(error))
             return {"CANCELLED"}
 
 
@@ -2672,7 +2672,7 @@ def draw_capture_format(box, scene, settings, wrapped):
         if value['pixel_aspect_x'] != value['pixel_aspect_y']:
             box.label(text=translate("Pixel aspect: {x:.3g}:{y:.3g}", x=value["pixel_aspect_x"], y=value["pixel_aspect_y"]), translate=False)
     except ValueError as error:
-        wrapped(box, str(error))
+        wrapped(box, error_message(error))
 
 
 def draw_capture_overrides(box, settings, wrapped):
@@ -2728,7 +2728,7 @@ def draw_capture_reference(box, rig):
 
 
 def draw_capture_sources(box, context, settings):
-    box.prop(settings, "scope", text="Content")
+    box.prop(settings, "scope", text="Content", text_ctxt=UI_CONTEXT)
     if settings.scope == "COLLECTION":
         box.prop(settings, "source_collection", text="")
     elif settings.scope == "SELECTION":
@@ -2859,7 +2859,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
     elif reference.mode == 'OBJECTS':
         if reference.objects:
             entry = reference.objects[0]
-            name = entry.object.name if entry.object else 'Missing: ' + entry.name
+            name = entry.object.name if entry.object else translate('Missing: {name}', name=entry.name)
             box.label(text=name + (f' (+{len(reference.objects)-1:,})' if len(reference.objects) > 1 else ''), translate=False)
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
@@ -3188,7 +3188,9 @@ def draw_training(self, context):
         setup.prop(settings, 'quality', text='Preset')
         preset = settings.get('quality_preset')
         if preset and settings.quality == 'CUSTOM':
-            setup.label(text=translate("{preset} · modified", preset=translate(preset.title())), translate=False)
+            option = settings.bl_rna.properties["quality"].enum_items.get(preset)
+            if option:
+                setup.label(text=translate("{preset} · modified", preset=translate(option.name)), translate=False)
     if settings.previous_job and (not settings.retry_job_file or
             Path(bpy.path.abspath(settings.previous_job)) != Path(settings.retry_job_file).parent):
         back = setup.row()

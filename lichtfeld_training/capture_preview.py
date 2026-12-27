@@ -6,7 +6,7 @@ import time
 
 import bpy
 from . import capture_settings, ui_runtime
-from .ui_text import draw_paragraph, render_diagnostic, translate
+from .ui_text import LocalizedMessage, draw_paragraph, render_diagnostic, translate, translate_error
 from .visibility import object_steps
 
 SOURCE = 'lichtfeld_capture_preview_source'
@@ -798,7 +798,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
                 target_area = area if any(item == area for item in window.screen.areas) else None
                 yield from open_steps(source, window, target_area)
             except (ValueError, ReferenceError, RuntimeError) as error:
-                ui_runtime.report_notice('WARNING', translate("Could not restore framing: {detail}", detail=translate(str(error))))
+                ui_runtime.report_notice('WARNING', translate("Could not restore framing: {detail}", detail=translate_error(error)))
             finally:
                 settings.operation_busy = True
         if (not bpy.app.background and not settings.test_render_cancel and
@@ -835,8 +835,8 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
         if state.get('state') != 'completed':
             error = state.get('error')
             if error:
-                raise RuntimeError(translate(render_diagnostic(error, state.get('error_translation'))))
-            raise RuntimeError(translate("Test render failed. See render.log in {folder}", folder=job["root"]))
+                raise RuntimeError(render_diagnostic(error, state.get('error_translation')))
+            raise RuntimeError(LocalizedMessage("Test render failed. See render.log in {folder}", folder=job["root"]))
         path = str(root / state['image'])
         previous = settings.test_render_image
         settings.test_render_image = path
@@ -905,7 +905,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
                 if bpy.ops.wm.save_mainfile('EXEC_DEFAULT') != {'FINISHED'}:
                     return {'CANCELLED'}
         except RuntimeError as error:
-            self.report({'ERROR'}, translate(str(error)))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         source.lichtfeld_training.operation_busy = True
         source.lichtfeld_training.test_render_active = True
@@ -913,7 +913,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
         source.lichtfeld_training.test_render_error = ''
         source.lichtfeld_training.test_render_sample = source.lichtfeld_training.test_render_samples = 0
         def failed(error):
-            source.lichtfeld_training.test_render_error = str(error)
+            source.lichtfeld_training.test_render_error = translate_error(error)
             redraw_test_viewer(source)
             ui_runtime.report_notice('ERROR', error)
         ui_runtime.schedule(test_image_steps(context, source=source, window=context.window, area=context.area, framing=True),
@@ -971,7 +971,7 @@ class LF_OT_show_test_image(bpy.types.Operator):
             show_test_viewer(context, source, load_test_image(path))
             return {'FINISHED'}
         except (OSError, RuntimeError, KeyError) as error:
-            self.report({'ERROR'}, translate(str(error)))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
 
 

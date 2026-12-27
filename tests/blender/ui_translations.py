@@ -55,6 +55,8 @@ enum_shared = {"fr_FR": {"Collection", "Portrait"}, "nl_NL": {"GPU Compute"}}
 catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
+(save_issue,) = extension.preflight.save_issues()
+assert save_issue == "Save the .blend before capture."
 job_messages = (
     "Check installation again",
     "Saved images",
@@ -84,6 +86,15 @@ job_messages = (
 )
 for index, locale in enumerate(ui_text.LOCALES):
     view.language = locale
+    assert ui_text.translate(save_issue) == catalog[save_issue][index] != save_issue, locale
+    paragraph_labels = []
+    column = SimpleNamespace(label=lambda **label: paragraph_labels.append(label))
+    layout = SimpleNamespace(column=lambda **kwargs: column)
+    ui_text.draw_paragraph(layout, "Advanced", 300, localize=False)
+    assert paragraph_labels == [{"text": "Advanced", "translate": False}], locale
+    paragraph_labels.clear()
+    ui_text.draw_paragraph(layout, "Advanced", 300)
+    assert paragraph_labels == [{"text": catalog["Advanced"][index], "translate": False}], locale
     for key, native in native_labels[locale].items():
         assert bpy.app.translations.pgettext_iface(key) == native, (locale, key)
         assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][index], (locale, key)

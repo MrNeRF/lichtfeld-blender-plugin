@@ -93,7 +93,7 @@ def tick(scene, force=False):
     def failed(error):
         if generation == _generation:
             _pending.discard(key)
-            _cache[key] = {'ok': False, 'message': error, 'retry': time.monotonic() + 30}
+            _cache[key] = {'ok': False, 'message': error_message(error), 'retry': time.monotonic() + 30}
     ui_runtime.submit(lambda: render_devices.probe(binary, request), done, failed)
 
 
@@ -291,7 +291,7 @@ class LF_OT_apply_capture_format(bpy.types.Operator):
         try:
             capture_settings.apply_format(scene, capture_settings.preset_format(scene.lichtfeld_training, mode='PRESET'))
         except ValueError as error:
-            self.report({'ERROR'}, translate(str(error)))
+            self.report({'ERROR'}, translate_error(error))
             return {'CANCELLED'}
         return {'FINISHED'}
 

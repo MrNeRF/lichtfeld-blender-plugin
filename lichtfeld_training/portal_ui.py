@@ -454,7 +454,7 @@ def gallery_controls(layout, context):
                                scale=GALLERY_WIDTH / GALLERY_COLUMNS / 20 - 1.5)
             card.label(text=item.title, translate=False, icon="OUTLINER_OB_POINTCLOUD")
             if item.description:
-                draw_paragraph(card, item.description[:120], 260, context.preferences.system.ui_scale)
+                draw_paragraph(card, item.description[:120], 260, context.preferences.system.ui_scale, localize=False)
             action = card.row()
             action.enabled = target is not None and not busy and configured
             button = action.operator("lichtfeld.portal_action", text="Queue import" if reason else "Import", icon="IMPORT")
@@ -627,9 +627,9 @@ class LF_PT_portal(bpy.types.Panel):
         ui_scale = context.preferences.system.ui_scale
         compact = context.region and context.region.width < 250 * ui_scale
         tabs.prop_enum(context.window_manager, "lichtfeld_workspace", "TRAINING",
-                       text=translate("Capture" if compact else "Capture / Train", context=UI_CONTEXT))
+                       text="Capture" if compact else "Capture / Train", text_ctxt=UI_CONTEXT)
         tabs.prop_enum(context.window_manager, "lichtfeld_workspace", "PORTAL",
-                       text=translate("Portal", context=UI_CONTEXT))
+                       text="Portal", text_ctxt=UI_CONTEXT)
         self.layout.separator(factor=0.5)
         if context.window_manager.lichtfeld_workspace != "PORTAL":
             from . import draw_training

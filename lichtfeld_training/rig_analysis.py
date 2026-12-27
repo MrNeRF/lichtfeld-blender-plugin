@@ -11,7 +11,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from .ui_text import LocalizedMessage, CONTEXT as UI_CONTEXT
 from . import preflight, rig_geometry, rig_edit, capture_preview, capture_settings
-from .ui_text import draw_paragraph, translate
+from .ui_text import draw_paragraph, translate, translate_error
 from .visibility import object_steps
 
 _active = None
@@ -521,7 +521,7 @@ class LF_OT_check_poses(bpy.types.Operator):
                 self.report({"INFO"}, f"{repeated} · {issues}")
                 return {'FINISHED'}
             except (ValueError, RuntimeError) as error:
-                self.report({'ERROR'}, str(error))
+                self.report({'ERROR'}, translate_error(error))
                 return {'CANCELLED'}
             finally:self.release()
         _active = self
@@ -554,7 +554,7 @@ class LF_OT_check_poses(bpy.types.Operator):
                 return {'FINISHED'}
             except Exception as error:
                 self.release()
-                self.report({'ERROR'}, str(error))
+                self.report({'ERROR'}, translate_error(error))
                 return {'CANCELLED'}
         return {'RUNNING_MODAL'}
 

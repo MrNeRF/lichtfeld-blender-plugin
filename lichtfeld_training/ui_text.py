@@ -12,7 +12,8 @@ CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foregrou
 CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Points',
                  'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates', 'Gaussians', 'Sweep',
                  'Completed', 'Paused', 'Preparing', 'Rendering', 'Starting', 'Stopped'}
-CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere', 'Maximum spacing', 'Frames', 'Start'}
+CONTEXT_ONLY |= {'Capture', 'Content', 'Count'}
+CONTEXT_SHARED = {'Automatic', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere', 'Maximum spacing', 'Frames', 'Start'}
 # Workspace enum tooltips use the same context as its tab labels.
 CONTEXT_ONLY |= {
     'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only', 'Target object',
@@ -146,7 +147,7 @@ def draw_disclosure(layout, name, title, *, nested=True):
     header.use_property_split = False
     header.use_property_decorate = False
     header.prop(owner, name, text=title, emboss=False,
-                text_ctxt=CONTEXT if title in CONTEXT_SHARED else '',
+                text_ctxt=CONTEXT if title in CONTEXT_SHARED | CONTEXT_ONLY else '',
                 icon='TRIA_DOWN' if opened else 'TRIA_RIGHT')
     return layout.column() if opened else None
 
@@ -171,12 +172,15 @@ def wrap_pixels(text, width, measure):
     return lines
 
 
-def draw_paragraph(container, text, region_width, ui_scale=1.0):
+def draw_paragraph(container, text, region_width, ui_scale=1.0, *, localize=True):
     import blf
     # Leave headroom for Blender's label font metrics and nested box padding.
     blf.size(0, 13 * ui_scale)
     measure = lambda value: blf.dimensions(0, value)[0]
     column = container.column(align=True)
     column.scale_y = .85
-    for line in wrap_pixels(translate(text if isinstance(text, str) else str(text)), max(80, region_width - 56 * ui_scale), measure):
+    text = text if isinstance(text, str) else str(text)
+    if localize:
+        text = translate(text)
+    for line in wrap_pixels(text, max(80, region_width - 56 * ui_scale), measure):
         column.label(text=line, translate=False)

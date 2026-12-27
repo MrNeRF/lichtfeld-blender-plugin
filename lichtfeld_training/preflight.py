@@ -186,7 +186,7 @@ def environment(prefs,force=False,capture_only=False,*,advisory=False):
   def done(value):
    if _pending.get(key,(None,))[0] is token:
     _environment[key]={**value,'generation':generation};_pending.pop(key,None)
-  def fail(error):done({'ok':False,'message':error,'backend':False,'folder':False})
+  def fail(error):done({'ok':False,'message':error_message(error),'backend':False,'folder':False})
   version=known.get('backend_version') if known and not force else None
   identity=known.get('backend_identity') if known and not force else None
   warning=known.get('temporal_warning') if identity and known.get('temporal_verified') else None
@@ -293,7 +293,7 @@ def collect(context,capture_only=False,*,single_render=False):
  except ValueError as error:
   errors.append(error_message(error))
  if s.refine_start>=s.refine_end:errors.append('Refinement start must be before its end.')
- if s.growth_end>s.refine_end:errors.append('Growth must end before refinement ends.')
+ if s.growth_end>s.refine_end:errors.append('Growth end must be at or before refinement end')
  if s.use_normal_loss and s.normal_start_fraction>=s.normal_end_fraction:errors.append('Normal supervision start must be before its end.')
  return {'sources':sources,'cameras':cameras,'camera_count':camera_count,'framing_camera_count':checks['framing_camera_count'],'camera_selection_error':camera_error,'generated_cameras':generated_cameras,'camera_issues':camera_issues,'visibility':visibility,'visibility_sources':visibility_sources or sources,'capture_errors':capture_errors,'errors':capture_errors if capture_only else list(dict.fromkeys(errors)),
          'signature':initial,'frame':context.scene.frame_current,'capture_region':region,'capture_alpha':alpha,'reference_changed':reference_changed,'format':capture_format,'render':render}
