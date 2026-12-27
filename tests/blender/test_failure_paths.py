@@ -3,6 +3,7 @@
 """Failure-path contracts; run with unittest discovery using Blender's Python."""
 import importlib
 import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -157,8 +158,13 @@ class AnimationBatchRecoveryTest(unittest.TestCase):
             with patch.object(jobs, "export_captured_dataset", side_effect=publish), \
                     patch.object(supervisor, "captured_dataset", side_effect=validate):
                 supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
-                with self.assertRaisesRegex(ValueError, "Move .* aside"):
+                with self.assertRaisesRegex(ValueError, "Move .* aside") as conflict:
                     supervisor.export_animation(job, Mock(), lambda: None, lambda: False)
+                raw = str(conflict.exception)
+                metadata = json.loads(json.dumps(supervisor.diagnostic_translation(conflict.exception)))
+                localized = supervisor.render_diagnostic(raw, metadata)
+                self.assertEqual(localized, raw)
+                self.assertEqual(localized.values, {"frame": 1, "path": str(target.resolve() / "0")})
                 self.assertEqual(len(published), 2)
                 (target / "0").rename(target / "retained")
                 supervisor.export_animation(job, Mock(), lambda: None, lambda: False)

@@ -22,7 +22,7 @@ from job_control import stop_requested, claim_training_start
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, training_config, training_command, verify_artifact, digest, verified_training_outcome
 from render_devices import arguments as render_arguments
 from capture_settings import TEST_IMAGE
-from ui_text import LocalizedMessage, diagnostic_translation, error_message, render_diagnostic
+from ui_text import LocalizedMessage, LocalizedValueError, diagnostic_translation, error_message, render_diagnostic
 
 
 _GEOMETRY_TEMP = re.compile(r"^lf_[0-9a-f]{32}_(?:Depth|Normal)_\d{6}_.+\.exr$")
@@ -303,8 +303,9 @@ def run_animation_batch(root, backend, plan, config, *, evaluation=False, heartb
     if report is None:
         if stop_deadline is not None:
             raise InterruptedError("Animation stopped before Studio could confirm this attempt's completed frames")
-        raise RuntimeError(f"LichtFeld batch exited with code {process.returncode} without a summary. "
-                           f"See {attempt_root / 'training.log'}.")
+        raise RuntimeError(LocalizedMessage(
+            "LichtFeld batch exited with code {code} without a summary. See {path}.",
+            code=process.returncode, path=str(attempt_root / 'training.log')))
     reported = {item["name"]: item for item in report.get("jobs", [])}
     for job in queue:
         item = reported.get(job["name"], {})
@@ -417,8 +418,9 @@ def export_animation(job, state, heartbeat, cancelled):
                     raise ValueError("Saved dataset belongs to a different frame")
             except (OSError, ValueError) as error:
                 if path.exists():
-                    raise ValueError(f"Existing exported frame {entry['frame']} was modified. Move {path} aside "
-                                     "and retry to replace it.") from error
+                    raise LocalizedValueError(
+                        "Existing exported frame {frame} was modified. Move {path} aside and retry to replace it.",
+                        frame=entry["frame"], path=str(path)) from error
             else:
                 continue
         exported = export_captured_dataset({"root": entry["capture"], "export_parent": str(destination)},
@@ -460,7 +462,8 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
         def validate_frame():
             _, _, _, metadata = captured_dataset(folder, frame_job)
             if metadata.get("job_id") != frame_job["id"] or metadata.get("frame") != entry["frame"]:
-                raise ValueError(f'Captured dataset does not match animation frame {entry["frame"]}')
+                raise LocalizedValueError(
+                    'Captured dataset does not match animation frame {frame}', frame=entry["frame"])
         heartbeat()
         if cancelled():
             raise InterruptedError("Animation stopped during capture")
@@ -472,7 +475,8 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
                 continue
             except (OSError, ValueError) as error:
                 if source is None:
-                    raise ValueError(f'Frame {entry["frame"]} needs a new capture: {error}') from error
+                    raise LocalizedValueError(
+                        'Frame {frame} needs a new capture: {detail}', frame=entry["frame"], detail=str(error)) from error
                 if folder.exists():
                     interrupted = root / "interrupted"
                     interrupted.mkdir(exist_ok=True)
@@ -515,7 +519,8 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
                                       animation_step=step, animation_steps=steps,
                                       animation_preview=preview))
     if len(results) != len(frames):
-        raise RuntimeError(f"Saved {len(results)} of {len(frames)} frames. See the batch training log.")
+        raise RuntimeError(LocalizedMessage(
+            "Saved {saved} of {total} frames. See the batch training log.", saved=len(results), total=len(frames)))
     state("finalizing", message="Collecting saved splats")
     output = root.resolve() / "splats"
     if output.is_symlink():
@@ -572,7 +577,8 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
                 runtime = read_json(root / "runtime.json", {}) if training else {}
                 if child.returncode:
                     if deadline is None:
-                        raise RuntimeError(f"LichtFeld exited with code {child.returncode}. See training.log.")
+                        raise RuntimeError(LocalizedMessage(
+                            "LichtFeld exited with code {code}. See training.log.", code=child.returncode))
                     if runtime.get("error"):
                         raise RuntimeError(runtime["error"])
                     if runtime.get("terminal_state") != "stopped":
@@ -616,7 +622,8 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
                 verify_artifact(root, {**record, "path": f"splats/{name}"})
             state("completed", sequence_frames=len(frames), export_directory=str(output))
             return
-        raise FileExistsError(f"Playback destination already exists: {output}. Move it aside and retry conversion.")
+        raise FileExistsError(LocalizedMessage(
+            "Playback destination already exists: {path}. Move it aside and retry conversion.", path=str(output)))
     with tempfile.TemporaryDirectory(prefix="conversion-", dir=root) as staging:
         converted = Path(staging) / "splats"
         run([job["backend"], "convert", str(model), "-o", str(converted), "-f", "ply",
