@@ -69,7 +69,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                     and sample.get("frame_count") == len(frames) and 1 <= sample["frame_index"] <= len(frames)):
                 source_frame = frames[sample["frame_index"] - 1]["frame"]
                 job.progress(factor=min(1., step / max(1, total)), type="BAR",
-                             text=f"Step {step:,} / {total:,} · Training frame {source_frame} ({sample['frame_index']}/{sample['frame_count']})")
+                             text=translate("Step {step:,} / {total:,} · Training frame {frame} ({index}/{count})",
+                                            step=step, total=total, frame=source_frame,
+                                            index=sample["frame_index"], count=sample["frame_count"]))
             else:
                 step = status.get("animation_step", 0)
                 steps = status.get("animation_steps") or total
@@ -77,7 +79,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                     current = status.get("animation_run_index", 1)
                     count = max(1, status.get("animation_run_count", 1))
                     job.progress(factor=min(1., (current - 1 + step / steps) / count), type="BAR",
-                                 text=f"Frame {current}/{count} this run · Step {step:,}/{steps:,}")
+                                 text=translate("Frame {current}/{count} this run · Step {step:,}/{steps:,}",
+                                                current=current, count=count, step=step, steps=steps))
             from . import animation_preview
             playback = animation_preview.current(context.scene)
             if playback and playback.object and not playback.error:
@@ -167,7 +170,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 row.operator("lichtfeld.compare_result", text="Show source" if settings.show_result else "Show splat", icon="HIDE_OFF")
                 row.operator("lichtfeld.trainer_color_view", text="Trainer colors", icon="SHADING_RENDERED")
             if external and settings.session_camera_count:
-                preview.prop(settings, "show_session_cameras", text=f"Capture cameras ({settings.session_camera_count})")
+                preview.prop(settings, "show_session_cameras", text=translate("Capture cameras: {count}", count=settings.session_camera_count), translate=False)
             preview_error = status.get('preview_error') or (reader_error if not status_error else '')
             if preview_error:
                 preview.label(text='Preview update needs attention', icon='ERROR')
@@ -242,7 +245,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             if size.get('width') and size.get('height'):
                 details.label(text=f"{size['width']} × {size['height']} px")
             if not capture_only and recorded.get('iterations'):
-                details.label(text=f"Training budget: {recorded['iterations']:,} steps")
+                details.label(text=translate("Training budget: {steps:,} steps", steps=recorded["iterations"]), translate=False)
         render = status.get('capture_render', {})
         if render:
             details.label(text='Capture render devices', icon='RENDER_STILL')

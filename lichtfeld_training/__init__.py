@@ -2558,11 +2558,11 @@ def draw_training_controls(setup, settings, wrapped):
     if temporal and settings.auto_temporal_steps:
         try:
             frames = frame_numbers(*capture_range(settings.id_data, settings))
-            box.label(text=f"Steps: {temporal_step_budget(len(frames)):,} · {len(frames):,} captured frames")
+            box.label(text=translate("Steps: {steps:,} · {frames:,} captured frames", steps=temporal_step_budget(len(frames)), frames=len(frames)), translate=False)
         except ValueError as error:
             box.label(text=str(error), icon="ERROR")
     else:
-        box.prop(settings, "iterations", text="Steps")
+        box.prop(settings, "iterations", text="Steps", text_ctxt=UI_CONTEXT)
     box.prop(settings, "max_points", text="Gaussians")
     box.prop(settings, "sh_degree", text="SH degree")
     method = settings.bl_rna.properties['strategy'].enum_items[settings.strategy].name
@@ -2588,10 +2588,10 @@ def draw_training_controls(setup, settings, wrapped):
     advanced = draw_disclosure(box, "training_advanced", "Advanced")
     if advanced is not None:
         box = advanced
-        box.prop(settings, "strategy", text="Method")
+        box.prop(settings, "strategy", text="Method", text_ctxt=UI_CONTEXT)
         row = box.row(align=True)
         row.prop(settings, "use_depth_loss", text="Depth")
-        row.prop(settings, "use_normal_loss", text="Normals")
+        row.prop(settings, "use_normal_loss", text="Normals", text_ctxt=UI_CONTEXT)
         if settings.use_depth_loss:
             box.prop(settings, "depth_loss_weight")
         if settings.use_normal_loss:
@@ -2617,7 +2617,7 @@ def draw_training_controls(setup, settings, wrapped):
         box.prop(settings, "animation_live_preview")
         if not settings.animation_live_preview:
             return
-    box.prop(settings, "preview_mode", text="Updates")
+    box.prop(settings, "preview_mode", text="Updates", text_ctxt=UI_CONTEXT)
     if settings.preview_mode == "PERIODIC":
         box.prop(settings, "preview_seconds", text="Minimum interval (s)")
     box.prop(settings, "full_preview")
@@ -2635,15 +2635,15 @@ def draw_capture_format(box, scene, settings, wrapped):
     row.operator('lichtfeld.render_settings', text='Output settings…').section = 'OUTPUT'
     presets = draw_disclosure(box, 'format_presets_open', 'Size presets')
     if presets is not None:
-        presets.prop(settings, 'capture_aspect', text='Aspect')
+        presets.prop(settings, 'capture_aspect', text='Aspect', text_ctxt=UI_CONTEXT)
         presets.prop(settings, 'capture_orientation', text='Layout', text_ctxt=UI_CONTEXT)
         presets.prop(settings, 'resolution', text='Longest side')
         presets.operator('lichtfeld.apply_capture_format')
     try:
         value = capture_settings.format_for(scene, settings)
-        box.label(text=f"Output: {value['width']} × {value['height']} px")
+        box.label(text=translate("Output: {width} × {height} px", width=value["width"], height=value["height"]), translate=False)
         if value['pixel_aspect_x'] != value['pixel_aspect_y']:
-            box.label(text=f"Pixel aspect: {value['pixel_aspect_x']:.3g}:{value['pixel_aspect_y']:.3g}")
+            box.label(text=translate("Pixel aspect: {x:.3g}:{y:.3g}", x=value["pixel_aspect_x"], y=value["pixel_aspect_y"]), translate=False)
     except ValueError as error:
         wrapped(box, str(error))
 
@@ -2734,7 +2734,7 @@ def draw_rig_actions(layout, settings, pending, *, edit=False):
             not rig or edit or managed and (pending or settings.rig_mode == 'PATH')):
         row.operator('lichtfeld.create_rig', text='Apply to current rig' if managed and edit else 'Apply rig changes' if managed else 'Create camera rig')
         if managed and pending:
-            row.operator('lichtfeld.read_rig', text='Revert', icon='LOOP_BACK')
+            row.operator('lichtfeld.read_rig', text='Revert', text_ctxt=UI_CONTEXT, icon='LOOP_BACK')
     if managed and not pending and settings.rig_parameter_source == rig and settings.rig_mode in rig_edit.RADIAL_MODES and not rig_edit.radial_panorama(settings):
         row.operator('lichtfeld.live_rig', text='Edit live')
     if managed and edit:
@@ -2814,7 +2814,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                       f"{len(ready['cameras']):,} capture cameras"), icon='BLANK1')
         additional = len(ready['cameras']) - ready.get('generated_cameras', 0)
         if managed and not settings.capture_collections and additional > 0:
-            box.label(text=f"{ready.get('generated_cameras', 0):,} generated · {additional:,} additional", icon='BLANK1')
+            box.label(text=translate("{generated:,} generated · {additional:,} additional", generated=ready.get("generated_cameras", 0), additional=additional), translate=False, icon='BLANK1')
         if managed and not unloaded:
             draw_capture_reference(box, rig)
         title = 'Rig settings' if managed else 'Create a rig'
@@ -2837,11 +2837,11 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.operator('lichtfeld.pick_sources', text='Use selected objects as center', icon='RESTRICT_SELECT_OFF').for_rig = True
     elif reference.mode == 'UNSET' and managed and settings.rig_parameter_source == rig:
         wrapped(box, 'Capture content applies only to new rigs. Choose an explicit center for this older rig.')
-    box.prop(settings, 'rig_mode', text='Shape')
+    box.prop(settings, 'rig_mode', text='Shape', text_ctxt=UI_CONTEXT)
     if settings.rig_mode in rig_edit.RADIAL_MODES:
         box.prop(settings, 'rig_radial_orientation')
     if settings.rig_mode == 'PATH':
-        box.prop(settings, 'rig_curve', text='Curve')
+        box.prop(settings, 'rig_curve', text='Curve', text_ctxt=UI_CONTEXT)
         box.operator('lichtfeld.create_path_guide', text='Create path guide…')
         if settings.rig_path_sampling == 'POINTS' and settings.rig_curve and settings.rig_curve.get('lichtfeld_station_floor'):
             box.operator('lichtfeld.propose_floor_stations', text='Update floor stations…').refresh = True
@@ -2855,7 +2855,9 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         rig_field('rig_path_sampling', 'Sampling')
     if (settings.rig_mode != 'MESH' or settings.rig_mesh_distribution == 'SURFACE') and not (
             settings.rig_mode == 'PATH' and settings.rig_path_sampling != 'COUNT'):
-        box.prop(settings, 'views', text='Stations' if rig_edit.panorama_stations(settings) else 'Camera count')
+        station_count = rig_edit.panorama_stations(settings)
+        box.prop(settings, 'views', text='Stations' if station_count else 'Camera count',
+                 text_ctxt=UI_CONTEXT if station_count else '')
     elif settings.rig_mode == 'PATH' and settings.rig_path_sampling == 'SPACING':
         rig_field('rig_path_spacing', 'Spacing')
     if settings.rig_mode not in {'PATH', 'MESH'}:
@@ -2899,11 +2901,11 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                     inner = bpy.utils.units.to_string(
                         units.system, 'LENGTH', radius * inner_ratio * (units.scale_length if units.system != 'NONE' else 1),
                         precision=_RIG_LENGTH_PRECISION)
-                    box.label(text=f'Last outer / inner: {distance.rstrip()} / {inner.rstrip()}')
+                    box.label(text=translate("Last outer / inner: {outer} / {inner}", outer=distance.rstrip(), inner=inner.rstrip()), translate=False)
                     if radius * inner_ratio < rig.get('lichtfeld_reference_radius', 0):
                         wrapped(box, 'Inner cameras may enter the subject bounds.')
                 else:
-                    box.label(text=f'Last distance: {distance.rstrip()}')
+                    box.label(text=translate("Last distance: {distance}", distance=distance.rstrip()), translate=False)
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
@@ -2916,7 +2918,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.label(text='Reshape curve: Apply')
     elif settings.rig_mode == 'MESH':
         grid = settings.rig_mesh_distribution == 'GRID'
-        box.prop(settings, 'rig_mesh', text='Guide' if grid else 'Placement mesh')
+        box.prop(settings, 'rig_mesh', text='Guide' if grid else 'Placement mesh', text_ctxt=UI_CONTEXT if grid else '')
         box.prop(settings, 'rig_mesh_distribution')
         if grid:
             if not settings.rig_mesh:
@@ -2929,9 +2931,9 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             count = settings.rig_grid_rows * settings.rig_grid_columns
             row = box.row()
             row.alert = not rig_mesh.MIN_GRID_VIEWS <= count <= rig_mesh.MAX_GRID_VIEWS
-            row.label(text=f'{settings.rig_grid_rows:,} × {settings.rig_grid_columns:,} = {count:,} cameras')
+            row.label(text=translate("{rows:,} × {columns:,} = {count:,} cameras", rows=settings.rig_grid_rows, columns=settings.rig_grid_columns, count=count), translate=False)
             if row.alert:
-                box.label(text=f'Use {rig_mesh.MIN_GRID_VIEWS}–{rig_mesh.MAX_GRID_VIEWS:,} cameras')
+                box.label(text=translate("Use {minimum}–{maximum:,} cameras", minimum=rig_mesh.MIN_GRID_VIEWS, maximum=rig_mesh.MAX_GRID_VIEWS), translate=False)
         else:
             box.prop(settings, 'rig_mesh_orientation')
             rig_field('rig_mesh_offset', 'Surface offset')
@@ -2958,7 +2960,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
             box.label(text=f'{count:,} {station_label} × {station_views:,} = {count*station_views:,} cameras')
             requested = settings.rig_curve.get('lichtfeld_floor_station_count', 0)
             if requested and count < requested:
-                box.label(text=f'{count:,} of {requested:,} requested stations')
+                box.label(text=translate("{count:,} of {requested:,} requested stations", count=count, requested=requested), translate=False)
             elif count == 1:
                 wrapped(box, 'All views share one position. Update floor stations to add viewpoints.')
         else:
@@ -2991,7 +2993,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
         box.prop(settings, 'rig_position_variation')
         box.prop(settings, 'rig_rotation_variation')
         if settings.rig_position_variation or settings.rig_rotation_variation:
-            box.prop(settings, 'rig_variation_seed', text='Seed')
+            box.prop(settings, 'rig_variation_seed', text='Seed', text_ctxt=UI_CONTEXT)
         box = outer
     if managed:
         wrapped(box, 'Create a separate rig from these settings. Add it to Capture sets when ready.')
@@ -3009,7 +3011,7 @@ def draw_capture_options(box, context, settings, capture_only, wrapped):
     if settings.use_depth_loss and settings.depth_loss_weight > 0:
         box.label(text="Points: rendered views (depth)")
     else:
-        box.prop(settings, "seed_method", text="Points")
+        box.prop(settings, "seed_method", text="Points", text_ctxt=UI_CONTEXT)
     if details is not None:
         details.label(text='View Layer: ' + context.view_layer.name)
         details.prop(settings, "seed_points")
@@ -3156,7 +3158,7 @@ def draw_training(self, context):
         setup.prop(settings, 'quality', text='Preset')
         preset = settings.get('quality_preset')
         if preset and settings.quality == 'CUSTOM':
-            setup.label(text=f'{preset.title()} · modified')
+            setup.label(text=translate("{preset} · modified", preset=translate(preset.title())), translate=False)
     if settings.previous_job and (not settings.retry_job_file or
             Path(bpy.path.abspath(settings.previous_job)) != Path(settings.retry_job_file).parent):
         back = setup.row()

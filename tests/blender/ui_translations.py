@@ -13,7 +13,8 @@ sys.path.insert(0, str(root))
 view = bpy.context.preferences.view
 view.use_translate_interface = True
 view.language = 'zh_HANS'
-native_portal_label = bpy.app.translations.pgettext_iface("Portal")
+native_labels = {key: bpy.app.translations.pgettext_iface(key)
+                 for key in ("Portal", "Engine", "Points", "Revert")}
 
 module = "lichtfeld_training"
 assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
@@ -57,6 +58,14 @@ for index, locale in enumerate(ui_text.LOCALES):
         "Check framing", bpy.app.translations.contexts.operator_default
     ) == catalog["Check framing"][index], locale
     assert ui_text.translate("Reached step {step}", step="6000") == catalog["Reached step {step}"][index].format(step="6000")
+    for label, fields in (
+        ("Page / {pages}", {"pages": 7}),
+        ("Capture cameras: {count}", {"count": 42}),
+        ("Camera issues: {count:,}", {"count": 8}),
+        ("{included:,} included · {excluded:,} excluded", {"included": 42, "excluded": 5}),
+        ("Training budget: {steps:,} steps", {"steps": 1200}),
+    ):
+        assert ui_text.translate(label, **fields) == catalog[label][index].format(**fields), (locale, label)
     shown = "Shown: step {step} · {count} points"
     assert ui_text.translate(shown, step=42, count=1200) == catalog[shown][index].format(step=42, count=1200)
     for label in ("Box", "Capture", "Layout", "Segment", "Select", "Portal"):
@@ -76,7 +85,9 @@ for prop in ("animation_range", "rig_path_sampling"):
     assert settings[prop].translation_context == ui_text.CONTEXT, prop
 
 view.language = 'zh_HANS'
-assert bpy.app.translations.pgettext_iface('Portal') == native_portal_label
+for key, native in native_labels.items():
+    assert bpy.app.translations.pgettext_iface(key) == native, key
+    assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][ui_text.LOCALES.index("zh_HANS")], key
 assert ui_text.translate('Portal', context=ui_text.CONTEXT) == 'Portal'
 
 view.language = 'en_US'

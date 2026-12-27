@@ -8,6 +8,8 @@ from pathlib import Path
 # English is the source language. The column order matches ui_translations.json.
 CONTEXT = 'LichtFeld'
 CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foreground', 'Segment', 'Select', 'Capture / Train', 'Portal'}
+CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Points',
+                 'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates'}
 CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere'}
 LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS', 'tr_TR')
 

@@ -49,8 +49,8 @@ class PackageContracts(unittest.TestCase):
             'de_DE': {'Details', 'Frames', 'Start', 'Training'},
             'es': {'Error'},
             'fr_FR': {'Capture', 'Distance', 'Image', 'Pause', 'Portrait', 'Source'},
-            'it_IT': {'Camera', 'Output'},
-            'nl_NL': {'Camera', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
+            'it_IT': {'Camera', 'Camera: “{name}”{detail}', 'Output'},
+            'nl_NL': {'Camera', 'Camera: “{name}”{detail}', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
         }
         formatter = Formatter()
 

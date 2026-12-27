@@ -438,10 +438,11 @@ def gallery_controls(layout, context):
     refresh.enabled = not busy
     refresh.operator("lichtfeld.portal_action", text="", icon="FILE_REFRESH").action = "refresh"
     row = layout.row()
-    row.label(text=(f"{total:,} of {len(settings.rows):,} projects match" if settings.search else
-                    f"{total:,} project{'s' if total != 1 else ''} on your Portal"))
+    summary = (translate("{count:,} of {total:,} projects match", count=total, total=len(settings.rows))
+               if settings.search else translate("Projects on your Portal: {count:,}", count=total))
+    row.label(text=summary, translate=False)
     if pages > 1:
-        row.prop(settings, "page", text=f"Page / {pages}")
+        row.prop(settings, "page", text=translate("Page / {pages}", pages=pages), translate=False)
     target = import_target(context.scene)
     reason = available(target) if target else "The source scene is no longer available."
     if indices:
@@ -477,7 +478,7 @@ def gallery_controls(layout, context):
     if snapshot["message"]:
         draw_paragraph(layout, snapshot["message"], 850, context.preferences.system.ui_scale)
     if snapshot.get("total_bytes"):
-        layout.label(text=f"Download size: {snapshot['total_bytes'] / (1024 * 1024):.1f} MiB")
+        layout.label(text=translate("Download size: {size:.1f} MiB", size=snapshot["total_bytes"] / (1024 * 1024)), translate=False)
     if snapshot.get("details"):
         layout.operator("lichtfeld.portal_action", text="Copy error details", icon="COPYDOWN").action = "copy_error"
 

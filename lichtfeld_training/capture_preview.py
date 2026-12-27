@@ -6,7 +6,7 @@ import time
 
 import bpy
 from . import capture_settings, ui_runtime
-from .ui_text import draw_paragraph
+from .ui_text import draw_paragraph, translate
 from .visibility import object_steps
 
 SOURCE = 'lichtfeld_capture_preview_source'
@@ -717,11 +717,11 @@ def draw(layout, context, source, *, width=None):
         box.label(text='Updating cameras…')
     elif excluded:
         included = total - excluded
-        wrapped(box, f"{included:,} included · {excluded:,} excluded")
+        wrapped(box, translate("{included:,} included · {excluded:,} excluded", included=included, excluded=excluded))
         if included < capture_settings.MIN_VIEWS:
-            wrapped(box, f'Include at least {capture_settings.MIN_VIEWS} cameras to capture.')
+            wrapped(box, translate("Include at least {count} cameras to capture.", count=capture_settings.MIN_VIEWS))
     else:
-        wrapped(box, f"{total:,} cameras, in name order")
+        wrapped(box, translate("{count:,} cameras, in name order", count=total))
     if camera and camera.get(CAMERA_EXCLUDED):
         box.label(text='Excluded from capture')
         box.operator('lichtfeld.toggle_capture_camera', text='Include again')

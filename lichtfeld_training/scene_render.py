@@ -5,7 +5,7 @@ import json
 import time
 import bpy
 from . import render_devices, ui_runtime
-from .ui_text import draw_disclosure
+from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure
 
 _cache = {}
 _pending = set()
@@ -179,7 +179,7 @@ def summary_lines(value, effective=None):
 
 
 def draw(box, scene, wrapped):
-    box.prop(scene.render, 'engine', text='Engine')
+    box.prop(scene.render, 'engine', text='Engine', text_ctxt=UI_CONTEXT)
     try:
         value = snapshot(scene)
         ready = readiness(scene)
