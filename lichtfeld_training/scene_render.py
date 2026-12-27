@@ -5,7 +5,7 @@ import json
 import time
 import bpy
 from . import render_devices, ui_runtime
-from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure
+from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, translate
 
 _cache = {}
 _pending = set()
@@ -228,7 +228,7 @@ class LF_OT_render_settings(bpy.types.Operator):
             bpy.ops.screen.area_dupli('INVOKE_DEFAULT')
             windows = [w for w in context.window_manager.windows if w.as_pointer() not in before]
             if not windows:
-                self.report({'ERROR'}, 'Blender could not open a Properties window')
+                self.report({'ERROR'}, translate('Blender could not open a Properties window'))
                 return {'CANCELLED'}
             window = windows[-1]
             _settings_window = window.as_pointer()

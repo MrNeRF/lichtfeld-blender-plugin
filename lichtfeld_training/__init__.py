@@ -720,7 +720,7 @@ class _RigOperation:
             # Native cancellation cannot keep its modal handler alive to wait.
             # Keep the currently rendered datablocks; canonical Apply repairs
             # interrupted preparation after rendering instead of deleting IDs.
-            self.report({'WARNING'}, 'Rig preparation interrupted during rendering. Apply rig settings after rendering finishes')
+            self.report({'WARNING'}, translate('Rig preparation interrupted during rendering. Apply rig settings after rendering finishes'))
             self.scene.lichtfeld_training.operation_busy = False
             restore = False
         if restore:
@@ -768,7 +768,7 @@ class _RigOperation:
             return {"PASS_THROUGH"}
         if rig_edit.render_busy(context):
             if not self.render_waiting:
-                self.report({'INFO'}, 'Rig update waits for Blender to finish rendering or unlock the interface')
+                self.report({'INFO'}, translate('Rig update waits for Blender to finish rendering or unlock the interface'))
                 self.render_waiting = True
             return {'PASS_THROUGH'}
         self.render_waiting = False
@@ -872,7 +872,7 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
         settings = context.scene.lichtfeld_training
         rig = settings.camera_collection
         if not self.new_rig and rig and rig.get('lichtfeld_generated') and settings.rig_parameter_source != rig:
-            self.report({'ERROR'}, "Load selected rig before applying changes")
+            self.report({'ERROR'}, translate("Load selected rig before applying changes"))
             return {'CANCELLED'}
         return super().execute(context)
 
@@ -1354,7 +1354,7 @@ class LF_OT_pick_sources(bpy.types.Operator):
         sources = [obj for obj in context.selected_objects if preflight.is_surface(obj, preflight.capture_helpers(s))]
         for_rig = self.for_rig
         if not sources:
-            self.report({"ERROR"}, "Select surface objects for the rig reference first" if for_rig else "Select the surface objects to capture first")
+            self.report({"ERROR"}, translate("Select surface objects for the rig reference first" if for_rig else "Select the surface objects to capture first"))
             return {"CANCELLED"}
         def apply():
             try:
@@ -1493,11 +1493,11 @@ class LF_OT_inspect_camera(bpy.types.Operator):
     def execute(self, context):
         candidates = [obj for obj in context.view_layer.objects if obj.name == self.camera_name and obj.type == 'CAMERA']
         if len(candidates) > 1:
-            self.report({'ERROR'}, 'Several linked cameras share this name; select the intended camera in the Outliner')
+            self.report({'ERROR'}, translate('Several linked cameras share this name; select the intended camera in the Outliner'))
             return {'CANCELLED'}
         camera = candidates[0] if candidates else None
         if camera is None:
-            self.report({'ERROR'}, 'Camera is not in this view layer; enable its collection in the Outliner')
+            self.report({'ERROR'}, translate('Camera is not in this view layer; enable its collection in the Outliner'))
             return {'CANCELLED'}
         for obj in context.selected_objects:
             obj.select_set(False)
@@ -1681,7 +1681,7 @@ class LF_OT_start(bpy.types.Operator):
         # RNA inputs now; queued work must not retain or dereference `self`.
         export_directory = bpy.path.abspath(self.directory) if capture_only and self.directory else ""
         if capture_only and not export_directory:
-            self.report({'ERROR'}, 'Choose a destination folder')
+            self.report({'ERROR'}, translate('Choose a destination folder'))
             return {'CANCELLED'}
         work = preflight.collect(context, capture_only=capture_only)
         initial = preflight.signature(context)
@@ -1892,7 +1892,7 @@ class LF_OT_import(bpy.types.Operator):
 
     def execute(self, context):
         if not allowed(context, "import_best"):
-            self.report({"ERROR"}, "Wait for a saved model and for the current import to finish")
+            self.report({"ERROR"}, translate("Wait for a saved model and for the current import to finish"))
             return {"CANCELLED"}
         current = ui_runtime.binding(context.scene)
         if current:
@@ -1985,7 +1985,7 @@ class LF_OT_restart(bpy.types.Operator):
         jobs_directory = preflight.jobs_folder(prefs)
         options = training_settings(s)
         if not directory or not backend:
-            self.report({"ERROR"}, "Choose a saved dataset job and configure LichtFeld in Settings")
+            self.report({"ERROR"}, translate("Choose a saved dataset job and configure LichtFeld in Settings"))
             return {"CANCELLED"}
         s.operation_busy = True
         def work():
@@ -2154,11 +2154,11 @@ class LF_OT_resume(bpy.types.Operator):
         scene = context.scene
         settings = scene.lichtfeld_training
         if not allowed(context, "continue"):
-            self.report({"ERROR"}, "A finished job with a saved checkpoint is required")
+            self.report({"ERROR"}, translate("A finished job with a saved checkpoint is required"))
             return {"CANCELLED"}
         prefs = preferences(context)
         if not prefs.backend_path.strip():
-            self.report({"ERROR"}, "Choose the LichtFeld executable in Settings before continuing")
+            self.report({"ERROR"}, translate("Choose the LichtFeld executable in Settings before continuing"))
             return {"CANCELLED"}
         backend = bpy.path.abspath(prefs.backend_path)
         connection_directory = preflight.connection_folder(prefs)
@@ -2235,11 +2235,11 @@ class LF_OT_attach_session(bpy.types.Operator):
     def execute(self, context):
         settings = context.scene.lichtfeld_training
         if settings.running or settings.operation_busy or settings.importing:
-            self.report({"ERROR"}, "Finish this scene's current job before connecting another trainer")
+            self.report({"ERROR"}, translate("Finish this scene's current job before connecting another trainer"))
             return {"CANCELLED"}
         session = next((item for item in _sessions if item["id"] == settings.discovered_session), None)
         if not session:
-            self.report({"ERROR"}, "Refresh trainers and choose a session")
+            self.report({"ERROR"}, translate("Refresh trainers and choose a session"))
             return {"CANCELLED"}
         if settings.job_directory:
             settings.previous_job = settings.job_directory
@@ -2408,7 +2408,7 @@ class LF_OT_load_job(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         if scene.lichtfeld_training.running or scene.lichtfeld_training.operation_busy:
-            self.report({"ERROR"}, "Wait for the active job before opening another")
+            self.report({"ERROR"}, translate("Wait for the active job before opening another"))
             return {"CANCELLED"}
         reconnect_local_job(scene, self.filepath, notify=True)
         return {"FINISHED"}
@@ -2494,7 +2494,7 @@ class LF_OT_color_view(bpy.types.Operator):
             return {"FINISHED"}
         settings = scene.lichtfeld_training
         if not settings.result_object or settings.operation_busy:
-            self.report({"WARNING"}, "Wait for the requested scene operation to finish")
+            self.report({"WARNING"}, translate("Wait for the requested scene operation to finish"))
             return {"CANCELLED"}
         settings.operation_busy = True
         window, area = context.window, context.area

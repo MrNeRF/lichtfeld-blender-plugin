@@ -6,6 +6,7 @@ import math
 import bpy
 
 from .rig_mesh import (MAX_GRID_VIEWS, MIN_GRID_VIEWS, evaluated_guide, grid_geometry, rectangle_axes)
+from .ui_text import translate
 
 
 class LF_OT_planar_grid_guide(bpy.types.Operator):
@@ -43,7 +44,7 @@ class LF_OT_planar_grid_guide(bpy.types.Operator):
             obj.select_set(False)
         guide.select_set(True)
         context.view_layer.objects.active = guide
-        self.report({'INFO'}, 'Plane guide created. Adjust it in the viewport, then apply the rig')
+        self.report({'INFO'}, translate('Plane guide created. Adjust it in the viewport, then apply the rig'))
         return {'FINISHED'}
 
 
@@ -104,7 +105,7 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
             return {'CANCELLED'}
         settings.rig_grid_rows = rows
         settings.rig_grid_columns = columns
-        self.report({'INFO'}, f'{rows:,} passes × {columns:,} views. Apply the rig to update cameras')
+        self.report({'INFO'}, translate("{passes:,} passes × {views:,} views. Apply the rig to update cameras", passes=rows, views=columns))
         return {'FINISHED'}
 
 

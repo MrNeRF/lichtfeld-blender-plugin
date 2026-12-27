@@ -527,14 +527,14 @@ class LF_OT_portal_action(bpy.types.Operator):
             return {"FINISHED"}
         if self.action == "clear_cache":
             if not runtime(initialize=False).start("clear_cache"):
-                self.report({"INFO"}, "Finish or cancel the active Portal operation before clearing its cache")
+                self.report({"INFO"}, translate("Finish or cancel the active Portal operation before clearing its cache"))
                 return {"CANCELLED"}
             return {"FINISHED"}
         if self.action == "copy_error":
             context.window_manager.clipboard = state().get("details", "")
             return {"FINISHED"}
         if not bpy.app.online_access and self.action != "sign_out":
-            self.report({"WARNING"}, "Enable online access in Blender Preferences to use Portal Gallery")
+            self.report({"WARNING"}, translate("Enable online access in Blender Preferences to use Portal Gallery"))
             return {"CANCELLED"}
         if self.action in ("browser", "copy"):
             account = state().get("account")
@@ -550,14 +550,14 @@ class LF_OT_portal_action(bpy.types.Operator):
             item = next((row for row in context.window_manager.lichtfeld_portal.rows if row.identifier == self.identifier), None)
             target = import_target(context.scene)
             if not item or target is None or _stage is not None:
-                self.report({"WARNING"}, "Select an asset and an available source scene; finish any pending import first")
+                self.report({"WARNING"}, translate("Select an asset and an available source scene; finish any pending import first"))
                 return {"CANCELLED"}
             preferences = context.preferences.addons[__package__].preferences
             if current.start("import", item.identifier, bpy.path.abspath(preferences.backend_path)):
                 _destination = target.session_uid
                 _import_cancel = current.cancel
             else:
-                self.report({"INFO"}, "The previous operation is finishing; try again shortly")
+                self.report({"INFO"}, translate("The previous operation is finishing; try again shortly"))
         else:
             if self.action == "sign_out":
                 current.start(self.action, bpy.app.online_access)
