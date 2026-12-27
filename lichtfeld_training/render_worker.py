@@ -482,7 +482,12 @@ if __name__ == "__main__":
     except Exception as error:
         try:
             failure_root = Path(read_job_json(job_path)['root'])
-            report = read_json(failure_root/'capture-render.json', {})
+            try:
+                report = read_json(failure_root/'capture-render.json', {})
+            except ValueError:
+                report = {}
+            if not isinstance(report, dict):
+                report = {}
             if isinstance(error, DepthCoverageError):
                 report['retry_finalization'] = False
             atomic_json(failure_root/'capture-render.json', {

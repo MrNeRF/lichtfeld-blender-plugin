@@ -144,6 +144,26 @@ with tempfile.TemporaryDirectory() as directory:
  assert before=={p.name:(p.stat().st_mtime_ns,p.read_bytes()) for p in (root/'dataset/images').glob('*.png')}
  ext.jobs.captured_dataset(root)
  print('FINALIZE_CAPTURE_REUSES_IMAGES_PASS',flush=True)
+ # A lost per-view sample must identify the view and preserve every rendered image.
+ sample = root/'dataset/capture_points/view_000000.npz'
+ retained_sample = sample.with_suffix('.retained')
+ sample.rename(retained_sample)
+ try:
+  missing_sample = subprocess.run([bpy.app.binary_path, '-b', '--disable-autoexec', str(root/'capture.blend'),
+   '--python-exit-code', '1', '--python', str(Path(ext.__file__).with_name('render_worker.py')),
+   '--', str(root/'job.json'), '--finalize-capture'], capture_output=True, timeout=120)
+  assert missing_sample.returncode != 0
+  failure = ext.read_json(root/'capture-render.json')
+  message = ext.ui_text.render_diagnostic(failure['error'], failure['error_translation'])
+  assert message.values == {'view': 1}
+  view.use_translate_interface = True
+  view.language = 'it_IT'
+  assert ext.ui_text.translate(message).startswith('I campioni dei punti visibili per la vista 1')
+  assert before == {p.name:(p.stat().st_mtime_ns,p.read_bytes()) for p in (root/'dataset/images').glob('*.png')}
+ finally:
+  retained_sample.rename(sample)
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('MISSING_VISIBLE_POINT_SAMPLES_TRANSLATED_PASS', flush=True)
  output=Path(state['export_directory'])
  assert output.parent.samefile(destination)
  assert len(list((output/'images').glob('*.png')))==len(expected_cameras)
