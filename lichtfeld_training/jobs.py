@@ -159,7 +159,7 @@ def read_job(path, *, strict=False):
         raise ValueError("Choose a LichtFeld Training job.json")
     for name in ("root", "dataset_root", "parent_job", "source_file", "scene"):
         if name in job and (not isinstance(job[name], str) or "\0" in job[name]):
-            raise ValueError(f"Invalid training job field: {name}")
+            raise LocalizedValueError("Invalid training job field: {name}", name=name)
     return job
 
 

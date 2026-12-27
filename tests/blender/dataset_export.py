@@ -65,6 +65,24 @@ with tempfile.TemporaryDirectory() as directory:
   assert bpy.ops.lichtfeld.close_capture_framing()=={'FINISHED'}
   expected_cameras.remove(excluded.name)
  bpy.ops.wm.save_as_mainfile(filepath=str(area/'source.blend'))
+ # The renderer cannot start if the export destination is missing.
+ rejected_root = area / 'invalid-destination-job'
+ view.use_translate_interface = True
+ view.language = 'it_IT'
+ try:
+  with patch.object(ext, 'spawn_supervisor') as spawn:
+   try:
+    ext.launch_supervisor({'id': rejected_root.name, 'root': str(rejected_root), 'capture_only': True,
+                           'export_parent': str(area / 'missing-destination')})
+   except ValueError as error:
+    assert ext.ui_text.translate_error(error) == 'Scegli una cartella di destinazione esistente e scrivibile per il dataset'
+   else:
+    raise AssertionError('The missing export destination was accepted')
+   spawn.assert_not_called()
+  assert not (rejected_root / 'job.json').exists()
+ finally:
+  view.language, view.use_translate_interface = old_language, old_translation
+ print('INVALID_EXPORT_DESTINATION_TRANSLATED_BEFORE_START_PASS', flush=True)
  destination=area/'exports';destination.mkdir()
  result=bpy.ops.lichtfeld.export_dataset('EXEC_DEFAULT',directory=str(destination))
  assert result=={'FINISHED'},result

@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import LocalizedMessage, draw_disclosure, draw_paragraph, error_message, register_translations, translate, translate_error, translate_tip, unregister_translations
+from .ui_text import LocalizedMessage, diagnostic_translation, draw_disclosure, draw_paragraph, error_message, register_translations, translate, translate_error, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -1217,7 +1217,9 @@ def launch_supervisor(job):
     except Exception as error:
         jobs.release_source(job)
         try:
-            atomic_json(root / "state.json", {"job_id":job["id"], "state":"failed", "error":str(error), "updated":time.time()})
+            atomic_json(root / "state.json", {
+                "job_id": job["id"], "state": "failed", "error": str(error),
+                "error_translation": diagnostic_translation(error), "updated": time.time()})
         except OSError:
             pass
         raise
@@ -1764,7 +1766,7 @@ class LF_OT_export_dataset(bpy.types.Operator):
         if s.running or s.operation_busy or s.attached_session:
             return False
         if issue := preflight.camera_setup_issue(s):
-            cls.poll_message_set(issue)
+            cls.poll_message_set(translate(issue))
             return False
         if not bpy.data.filepath or bpy.data.is_dirty:
             cls.poll_message_set(translate("Save the .blend before exporting its exact saved revision"))
@@ -1773,7 +1775,7 @@ class LF_OT_export_dataset(bpy.types.Operator):
             return True
         errors = preflight.issues(preflight.cached(context, preferences(context), capture_only=True))
         if errors:
-            cls.poll_message_set(errors[0])
+            cls.poll_message_set(translate(errors[0]))
         return not errors
 
     def invoke(self, context, event):
