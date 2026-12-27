@@ -338,6 +338,25 @@ else:
 assert bpy.data.objects.get("Guide") == guide
 assert len(guide_data.splines[0].points) == 1
 
+# Retain both actual camera names when a generated index is duplicated.
+cameras = [obj for obj in collection.objects if obj.type == 'CAMERA' and obj.get('lichtfeld_generated')]
+first, second = cameras[:2]
+index = second["lichtfeld_camera_index"]
+second["lichtfeld_camera_index"] = first["lichtfeld_camera_index"]
+try:
+    list(extension.rig_edit.managed_members(collection))
+except ValueError as error:
+    message = ui_text.error_message(error)
+    assert message.values == {"first": first.name, "second": second.name}
+    for locale_index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        expected = catalog[message.template][locale_index].format(**message.values)
+        assert ui_text.translate_error(error) == expected
+else:
+    raise AssertionError("A duplicate camera index was accepted")
+finally:
+    second["lichtfeld_camera_index"] = index
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}

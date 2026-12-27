@@ -300,9 +300,14 @@ def managed_members(collection):
     for obj in old:
         index = obj.get('lichtfeld_camera_index')
         if type(index) is not int or index < 0:
-            raise ValueError(f'Invalid generated camera index: {obj.name}. Remove this camera from the rig collection before updating')
+            raise LocalizedValueError(
+                'Invalid generated camera index: {name}. Remove this camera from the rig collection before updating',
+                name=obj.name)
         if index in indices:
-            raise ValueError(f'Duplicated generated cameras: {indices[index]} and {obj.name}. Remove the duplicate from the rig collection before updating')
+            raise LocalizedValueError(
+                'Duplicated generated cameras: {first} and {second}. '
+                'Remove the duplicate from the rig collection before updating',
+                first=indices[index], second=obj.name)
         indices[index] = obj.name
         constraint = obj.constraints.get(AIM)
         path = obj.constraints.get(PATH_LINK)
