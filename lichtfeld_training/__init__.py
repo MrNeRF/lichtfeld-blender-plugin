@@ -678,7 +678,7 @@ class LF_OT_panorama_density(bpy.types.Operator):
         try:
             capture_settings.validate_view_count(total)
         except ValueError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         settings.rig_station_views = count
         return {'FINISHED'}
@@ -706,7 +706,7 @@ class _RigOperation:
                 if not self.committed:
                     for _ in self.cleanup():
                         pass
-                self.report({"ERROR"}, str(error))
+                self.report({"ERROR"}, rig_edit.error_text(error))
                 return {"CANCELLED"}
         context.scene.lichtfeld_training.operation_busy = True
         self.timer = context.window_manager.event_timer_add(0.02, window=context.window)
@@ -785,7 +785,7 @@ class _RigOperation:
             self.scene.lichtfeld_training.operation_busy = False
             return {"CANCELLED"} if self.cancelled else {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, rig_edit.error_text(error))
             if not self.committed and not self.cancelled:
                 self.cancelled = True
                 self.work.close()
@@ -1311,7 +1311,7 @@ class LF_OT_create_capture_region(bpy.types.Operator):
                     low, high = done.value
                     break
                 except ValueError as error:
-                    self.report({'ERROR'}, str(error))
+                    self.report({'ERROR'}, translate(str(error)))
                     return {'CANCELLED'}
             center = (low + high) * .5
             # An ellipsoid with these radii encloses the entire source box.
@@ -1730,7 +1730,7 @@ class LF_OT_start(bpy.types.Operator):
                 return {"CANCELLED"} if settings.detail and not settings.running else {"FINISHED"}
             except Exception as error:
                 ui_runtime.fail(scene, str(error))
-                self.report({"ERROR"}, str(error))
+                self.report({"ERROR"}, translate(str(error)))
                 return {"CANCELLED"}
         settings.operation_busy = True
         settings.status = "Checking capture"
@@ -1789,7 +1789,7 @@ class LF_OT_command(bpy.types.Operator):
             current.reader.commands.put(self.action)
             return {"FINISHED"}
         except Exception as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, translate(str(error)))
             return {"CANCELLED"}
 
 
@@ -2031,7 +2031,7 @@ class LF_OT_import_animation(bpy.types.Operator):
             obj = animation_preview.add_to_scene(context.scene, context.scene.lichtfeld_training.job_directory,
                                                  ui_runtime.peek(context.scene).status["job"])
         except (OSError, ValueError, RuntimeError) as error:
-            self.report({"ERROR"}, str(error))
+            self.report({"ERROR"}, translate(str(error)))
             return {"CANCELLED"}
         animation_preview.stop(context.scene)
         context.view_layer.objects.active = obj
@@ -2879,18 +2879,20 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                     rig_geometry.distance_layer_ratios(layers, settings.rig_nearest_percent,
                                                        settings.rig_layer_spacing or ' ')
                 except ValueError as error:
-                    wrapped(box, str(error))
+                    wrapped(box, rig_edit.error_text(error))
             else:
                 rig_field('rig_nearest_percent', 'Near radius')
             rig_field('rig_inner_weight', 'Inner weight')
             try:
                 counts = rig_geometry.distance_layer_counts(settings.views, settings.rig_distance_layers,
                                                             settings.rig_inner_weight)
-            except ValueError:
-                wrapped(box, 'Use at least four cameras per layer.')
+            except ValueError as error:
+                wrapped(box, rig_edit.error_text(error))
             else:
-                counts_text = ' / '.join(map(str, counts)) if len(counts) <= 8 else f'{counts[0]} / ... / {counts[-1]} ({len(counts)} layers)'
-                wrapped(box, f'Views outer to inner: {counts_text}')
+                counts_text = (' / '.join(map(str, counts)) if len(counts) <= 8
+                               else translate("{outer} / … / {inner} ({layers} layers)",
+                                              outer=counts[0], inner=counts[-1], layers=len(counts)))
+                wrapped(box, translate("Views outer to inner: {counts}", counts=counts_text))
         if managed and settings.rig_parameter_source == rig:
             radius = rig.get('lichtfeld_generated_radius')
             if type(radius) in (int, float) and math.isfinite(radius) and radius > 0:

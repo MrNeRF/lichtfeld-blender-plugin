@@ -101,7 +101,7 @@ class LF_OT_planar_grid_spacing(bpy.types.Operator):
             if rows * columns > MAX_GRID_VIEWS:
                 raise ValueError(f'{rows * columns:,} cameras needed (limit {MAX_GRID_VIEWS:,}). Reduce overlap, increase distance or use a wider lens')
         except (ValueError, RuntimeError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         settings.rig_grid_rows = rows
         settings.rig_grid_columns = columns

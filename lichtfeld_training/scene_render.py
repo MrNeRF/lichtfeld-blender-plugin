@@ -278,7 +278,7 @@ class LF_OT_apply_capture_format(bpy.types.Operator):
         try:
             capture_settings.apply_format(scene, capture_settings.preset_format(scene.lichtfeld_training, mode='PRESET'))
         except ValueError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         return {'FINISHED'}
 

@@ -168,7 +168,7 @@ class LF_OT_path_guide(bpy.types.Operator):
                 bpy.data.objects.remove(obj, do_unlink=True)
             if curve and not curve.users:
                 bpy.data.curves.remove(curve)
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         self.report({'INFO'}, translate('Path guide created. Edit the curve in Blender, then apply rig settings to place cameras'))
         return {'FINISHED'}
@@ -420,7 +420,7 @@ class LF_OT_floor_stations(bpy.types.Operator):
                 raise ValueError('No usable stations found. Choose a walkable floor surface or adjust the sampling')
             validate_view_count(len(points) * views)
         except (ValueError, RuntimeError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         curve = bpy.data.curves.new('LichtFeld Indoor Stations', 'CURVE')
         curve.dimensions = '3D'

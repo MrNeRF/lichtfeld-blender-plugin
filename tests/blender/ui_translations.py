@@ -109,6 +109,33 @@ for prop in ("animation_range", "rig_path_sampling"):
 view.language = 'zh_HANS'
 assert ui_text.translate('Portal', context=ui_text.CONTEXT) == 'Portal'
 
+view.language = 'tr_TR'
+rig = bpy.context.scene.lichtfeld_training
+rig.scope = 'SCENE'
+rig.rig_mode = 'SPHERE'
+rig.views = 4
+rig.rig_distance_layers = 2
+before = tuple(bpy.context.scene.objects)
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert catalog["Use at least four cameras per layer"][turkish] in str(error), error
+else:
+    raise AssertionError("Undersized rig layers were accepted")
+assert tuple(bpy.context.scene.objects) == before
+rig.views = 12
+rig.rig_distance_layers = 3
+rig.rig_custom_layer_spacing = True
+rig.rig_layer_spacing = "50 75"
+template = "Enter {count} inner percentages in descending order, from 1 to below 100"
+try:
+    bpy.ops.lichtfeld.create_rig()
+except RuntimeError as error:
+    assert catalog[template][turkish].format(count=2) in str(error), error
+else:
+    raise AssertionError("Out-of-order custom radii were accepted")
+assert tuple(bpy.context.scene.objects) == before
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
