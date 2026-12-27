@@ -6,6 +6,7 @@ import uuid
 import bpy
 import numpy as np
 from geometry_maps import convert, write_float_tiff, unproject_depth
+from ui_text import LocalizedValueError
 
 
 class GeometryPasses:
@@ -70,7 +71,9 @@ class GeometryPasses:
     def read(self, name, channels=3):
         paths = list(self.directory.glob(f'{self.prefix}{name}_{self.index:06d}_*.exr'))
         if len(paths)!=1:
-            raise ValueError(f'Expected one {name} pass, found {len(paths)}')
+            message = ('Expected one Depth pass, found {count}' if name == 'Depth'
+                       else 'Expected one Normal pass, found {count}')
+            raise LocalizedValueError(message, count=len(paths))
         image = bpy.data.images.load(str(paths[0]), check_existing=False)
         try:
             image.colorspace_settings.name = 'Non-Color'

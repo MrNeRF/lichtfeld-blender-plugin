@@ -7,9 +7,10 @@ import struct
 import uuid
 import os
 from mathutils import Matrix
+from ui_text import LocalizedValueError
 
 
-class DepthCoverageError(ValueError):
+class DepthCoverageError(LocalizedValueError):
     """The frozen capture cannot supply enough depth correspondences."""
 
 
@@ -45,7 +46,10 @@ def write_visible(output, frames, points, colors):
         if len(indices) > 4096:
             indices = indices[np.linspace(0, len(indices)-1, 4096, dtype=np.int32)]
         if len(indices) < 256:
-            raise DepthCoverageError(f'View {index+1} has only {len(indices)} visible depth correspondences. Increase the initial point budget or improve capture coverage (256 are required).')
+            raise DepthCoverageError(
+                'View {view} has only {count} visible depth correspondences. '
+                'Increase the initial point budget or improve capture coverage (256 are required).',
+                view=index + 1, count=len(indices))
         observations.append((indices, np.column_stack((u[indices], v[indices]))))
     counts = np.bincount(np.concatenate([item[0] for item in observations]), minlength=len(points))
     point_indices = np.concatenate([item[0] for item in observations])

@@ -13,6 +13,9 @@ cameras=[]
 for i in range(4):
  data=bpy.data.cameras.new('Known camera');camera=bpy.data.objects.new('Known camera',data)
  bpy.context.scene.collection.objects.link(camera);direction=__import__('mathutils').Vector(((0,0,1),(1,0,0),(0,1,0),(-1,0,0))[i]);camera.location=direction*5;camera.rotation_euler=(-direction).to_track_quat('-Z','Y').to_euler();cameras.append(camera.name)
+expect_depth_error = '--insufficient-depth' in sys.argv
+if expect_depth_error:
+ obj.scale = (.2, .2, .2)
 size=16 if '--zero-depth' in sys.argv else 64
 source=area/'source.blend';bpy.ops.wm.save_as_mainfile(filepath=str(source))
 root=area/'job';root.mkdir(exist_ok=True)
@@ -24,23 +27,53 @@ ext.jobs.freeze_source(job);ext.atomic_json(root/'job.json',job)
 try:
  result=subprocess.run([bpy.app.binary_path,'--background','--factory-startup','--disable-autoexec',job['capture_staging_file'],'--python-exit-code','1','--python',str(Path(ext.__file__).with_name('render_worker.py')),'--',str(root/'job.json')],capture_output=True,timeout=180)
  (area/'render.log').write_bytes(result.stdout+result.stderr)
- assert not result.returncode,(result.stdout+result.stderr).decode(errors='replace')[-6000:]
- def read(path):
-  image=bpy.data.images.load(str(path),check_existing=False);image.colorspace_settings.name='Non-Color'
-  data=np.empty(size*size*4,dtype=np.float32);image.pixels.foreach_get(data);bpy.data.images.remove(image)
-  return data.reshape(size,size,4)
- for i in range(4):
-  depth=read(root/'dataset/depths'/f'view_{i:06d}.tiff')[:,:,0]
-  normal=read(root/'dataset/normals'/f'view_{i:06d}.tiff')[:,:,:3]
-  valid=depth>0
-  assert valid.sum()>(0 if '--zero-depth' in sys.argv else 100),valid.sum()
-  assert np.max(np.abs(depth[valid]-4))<1e-4,depth[valid]
-  assert np.max(np.abs(normal[valid]-np.array([.5,.5,0])))<1e-4,normal[valid]
-  assert np.max(np.abs(normal[~valid]-.5))<1e-4
- if '--zero-depth' in sys.argv:
-  assert not (root/'dataset/sparse').exists()
-  assert (root/'dataset/transforms.json').is_file()
-  assert valid.sum()<256
-  print('ZERO_DEPTH_WEIGHT_SMALL_FOREGROUND_PASS',flush=True)
- print('GEOMETRY_METRIC_Z_CAMERA_OPENCV_TIFF_PASS',flush=True)
+ if expect_depth_error:
+  assert result.returncode != 0
+  report = ext.read_json(root/'capture-render.json')
+  assert report['error'] == ('Depth supervision needs at least 256 valid foreground pixels per view. '
+                             'Increase image size or camera coverage.'), report
+  view = bpy.context.preferences.view
+  view.use_translate_interface = True
+  view.language = 'it_IT'
+  assert ext.ui_text.translate(report['error']).startswith('La supervisione della profondit' + chr(224))
+  assert not (root/'dataset/manifest.json').exists()
+  print('INSUFFICIENT_DEPTH_FOREGROUND_DIAGNOSTIC_TRANSLATED_PASS', flush=True)
+ else:
+  assert not result.returncode,(result.stdout+result.stderr).decode(errors='replace')[-6000:]
+  def read(path):
+   image=bpy.data.images.load(str(path),check_existing=False);image.colorspace_settings.name='Non-Color'
+   data=np.empty(size*size*4,dtype=np.float32);image.pixels.foreach_get(data);bpy.data.images.remove(image)
+   return data.reshape(size,size,4)
+  for i in range(4):
+   depth=read(root/'dataset/depths'/f'view_{i:06d}.tiff')[:,:,0]
+   normal=read(root/'dataset/normals'/f'view_{i:06d}.tiff')[:,:,:3]
+   valid=depth>0
+   assert valid.sum()>(0 if '--zero-depth' in sys.argv else 100),valid.sum()
+   assert np.max(np.abs(depth[valid]-4))<1e-4,depth[valid]
+   assert np.max(np.abs(normal[valid]-np.array([.5,.5,0])))<1e-4,normal[valid]
+   assert np.max(np.abs(normal[~valid]-.5))<1e-4
+  if '--zero-depth' in sys.argv:
+   assert not (root/'dataset/sparse').exists()
+   assert (root/'dataset/transforms.json').is_file()
+   assert valid.sum()<256
+   print('ZERO_DEPTH_WEIGHT_SMALL_FOREGROUND_PASS',flush=True)
+  if not '--zero-depth' in sys.argv:
+   # Reuse the real rendered maps to verify a failing correspondence count.
+   sys.path.insert(0, str(Path(ext.__file__).parent))
+   from capture_observations import DepthCoverageError, write_visible
+   from ui_text import diagnostic_translation
+   output = root/'dataset'
+   frames = ext.read_json(output/'capture_transforms.json')['frames']
+   try:
+    write_visible(output, frames, np.empty((0, 3)), np.empty((0, 3)))
+   except DepthCoverageError as error:
+    raw = str(error)
+    message = ext.ui_text.render_diagnostic(raw, diagnostic_translation(error))
+    view = bpy.context.preferences.view
+    view.use_translate_interface = True
+    view.language = 'it_IT'
+    assert ext.ui_text.translate(message).startswith('La vista 1 ha solo 0 corrispondenze')
+   else:
+    raise AssertionError('Depth correspondence validation accepted an empty cloud')
+  print('GEOMETRY_METRIC_Z_CAMERA_OPENCV_TIFF_PASS',flush=True)
 finally:ext.jobs.release_source(job)
