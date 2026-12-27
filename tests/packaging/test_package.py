@@ -46,11 +46,11 @@ class PackageContracts(unittest.TestCase):
                              object_pairs_hook=unique_keys)
         # Cognates and established UI terms approved in the listed language only.
         shared_terms = {
-            'de_DE': {'3D cursor', 'Details', 'Frames', 'Start', 'Training'},
+            'de_DE': {'3D cursor', 'Details', 'Frames', 'Render samples', 'Start', 'Training'},
             'es': {'Error'},
             'fr_FR': {'Capture', 'Distance', 'Image', 'Pause', 'Portrait', 'Source'},
             'it_IT': {'Camera', 'Camera: “{name}”{detail}', 'Output'},
-            'nl_NL': {'3D cursor', 'Camera', 'Camera: “{name}”{detail}', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Training'},
+            'nl_NL': {'3D cursor', 'Camera', 'Camera: “{name}”{detail}', 'Camera set', 'Cameras', 'Details', 'Frames', 'Panorama stations', 'Render samples', 'Training'},
         }
         formatter = Formatter()
 

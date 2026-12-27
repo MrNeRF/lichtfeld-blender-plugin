@@ -27,6 +27,7 @@ LABELS = {
     'growth_grad_threshold':'Growth gradient', 'refine_every':'Refine interval',
     'opacity_reg':'Opacity regularizer', 'scale_reg':'Scale regularizer', 'erank_reg':'Rank regularizer',
     'max_cap': 'Gaussian budget', 'grow_fraction': 'Growth fraction (-1: auto)',
+    'use_ppisp': 'Use PPISP',
 }
 
 

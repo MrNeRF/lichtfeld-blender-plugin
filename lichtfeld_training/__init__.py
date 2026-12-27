@@ -368,7 +368,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("BALANCED", "Balanced", "More views and a larger model"),
         ("HIGH", "High quality", "More capture and training time"),
         ("CUSTOM", "Scene settings", "Keep the current render and training settings")], get=quality_get, set=quality_set)
-    rig_mode: EnumProperty(name="Distribution", items=[
+    rig_mode: EnumProperty(name="Rig distribution", items=[
         ("HEMISPHERE", "Hemisphere / cap", "Equal-area coverage between elevation limits"),
         ("SPHERE", "Sphere", "Uniform coverage around the whole object"),
         ("RINGS", "Orbit / rings", "One full turn per ring, without duplicate cameras"),
@@ -376,7 +376,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ("MESH", "Placement mesh", "Distribute cameras over a helper mesh, which is excluded from capture")])
     rig_min: FloatProperty(name="Minimum elevation", default=0, min=-90, max=90)
     rig_max: FloatProperty(name="Maximum elevation", default=85, min=-90, max=90)
-    rig_rings: IntProperty(name="Rings", default=1, min=1, max=250)
+    rig_rings: IntProperty(name="Orbit rings", default=1, min=1, max=250)
     rig_auto_fit: BoolProperty(name="Automatic framing", default=True,
         description="Fit the rig reference at the chosen lens and output aspect; disable to choose an exact distance from the center")
     rig_radius: FloatProperty(name="Camera radius", default=3, min=.01, max=1000000, subtype="DISTANCE", unit="LENGTH",
@@ -432,7 +432,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         ('POINTS', 'Station points', 'Use each Poly control point as a station')])
     rig_path_spacing: FloatProperty(name="Maximum spacing", default=1, min=.0001, precision=_RIG_LENGTH_PRECISION,
         subtype='DISTANCE', unit='LENGTH', description="Even intervals no larger than this distance along the curve; requires 4–1,000 positions")
-    rig_station_shape: EnumProperty(name="Coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
+    rig_station_shape: EnumProperty(name="Panorama coverage", description="Distribution of viewing directions; lens and view count determine image overlap", items=[
         ('BAND', 'Horizontal band', 'Views at one elevation'),
         ('GRID', 'Panorama grid', 'Ordered rows of perspective cameras with matching azimuths; choose views per row and elevations'),
         ('ELEVATION', 'Vertical band (uniform)', 'Views within an elevation range and horizontal sweep'),
@@ -441,7 +441,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_station_rows: IntProperty(name="Rows", default=2, min=1, max=1000, description="Ordered elevation rows; total views per station equals rows times views per row")
     rig_station_min: FloatProperty(name="Minimum elevation", default=-45, min=-90, max=90, description="Lower elevation relative to the facing frame, in degrees; Panorama grid supports -89.9 to 89.9 degrees")
     rig_station_max: FloatProperty(name="Maximum elevation", default=45, min=-90, max=90, description="Upper elevation relative to the facing frame, in degrees; Panorama grid supports -89.9 to 89.9 degrees")
-    rig_station_frame: EnumProperty(name="Facing", description="Choose the reference for each panorama sector; apply to update", items=[
+    rig_station_frame: EnumProperty(name="Facing direction", description="Choose the reference for each panorama sector; apply to update", items=[
         ('GUIDE', 'Guide axes', 'All stations share the guide object axes; azimuth sets the sector start'),
         ('PATH', 'Along path', 'Center each sector along the path with guide Z up; vertical tangents need another facing reference'),
         ('TARGET', 'Toward target', 'Center each sector on the existing aim target with world Z up; moving it updates directions immediately after Apply')])
@@ -452,10 +452,10 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_path_reverse: BoolProperty(name="Reverse viewing direction", description="Look toward the previous sampled point without changing positions; applies to Follow path or Panorama stations facing Along path")
     rig_path_link: BoolProperty(name="Follow guide transforms", description="After Apply, cameras follow guide movement, rotation and uniform scaling in Object Mode. Curve edits, spacing/count changes and nonuniform scaling need Apply")
     rig_mesh: PointerProperty(name="Placement mesh", type=bpy.types.Object, poll=lambda self,obj: obj.type == 'MESH')
-    rig_mesh_distribution: EnumProperty(name="Placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
+    rig_mesh_distribution: EnumProperty(name="Camera placement", items=[("SURFACE", "Even surface coverage", "Area-weighted deterministic camera positions; choose camera count"), ("FACES", "One camera per face", "Use every face center, with 4–1,000 faces"), ("GRID", "Planar grid", "Parallel passes over a rectangular guide")])
     rig_grid_columns: IntProperty(name="Views per pass", default=4, min=1, max=1000,
                                   description="Camera positions along the first edge of the rectangle (local X on a new guide)")
-    rig_grid_rows: IntProperty(name="Passes", default=4, min=1, max=1000,
+    rig_grid_rows: IntProperty(name="Grid passes", default=4, min=1, max=1000,
                                description="Number of parallel passes across the width of the guide")
     rig_grid_distance: FloatProperty(name="Distance from plane", default=2, min=.001, max=100000,
                                     subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION,
@@ -527,8 +527,8 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     capture_sensor_fit: EnumProperty(name="Sensor fit", items=[('AUTO','Automatic','Fit the longer image dimension'),
         ('HORIZONTAL','Fit width','Fit sensor width'),('VERTICAL','Fit height','Fit sensor height')])
     override_shift: BoolProperty(name="Common lens shift", description="Set the same image shift on every capture copy; zero recenters them")
-    capture_shift_x: FloatProperty(name="Shift X", default=0, min=-2, max=2)
-    capture_shift_y: FloatProperty(name="Shift Y", default=0, min=-2, max=2)
+    capture_shift_x: FloatProperty(name="Lens shift X", default=0, min=-2, max=2)
+    capture_shift_y: FloatProperty(name="Lens shift Y", default=0, min=-2, max=2)
     override_clipping: BoolProperty(name="Common clipping", description="Set near/far clipping distances on capture copies only")
     capture_clip_start: FloatProperty(name="Near", default=.01, min=.00001, max=100000, subtype='DISTANCE', unit='LENGTH')
     capture_clip_end: FloatProperty(name="Far", default=1000, min=.00002, max=1000000, subtype='DISTANCE', unit='LENGTH')
