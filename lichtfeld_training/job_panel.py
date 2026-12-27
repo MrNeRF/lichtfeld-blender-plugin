@@ -62,7 +62,9 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 frames = job_settings["animation"]["frames"]
                 ordinal = status["capture_ordinal"]
                 fraction = (ordinal + min(1., done / max(1, view_total))) / len(frames)
-                text = f"Frame {frames[ordinal]['frame']} ({ordinal+1}/{len(frames)}) · {text}"
+                text = translate("Frame {frame} ({index}/{count}) · {progress}",
+                                 frame=frames[ordinal]["frame"], index=ordinal + 1,
+                                 count=len(frames), progress=text)
             job.progress(factor=fraction, type="BAR", text=text)
         elif phase == "training animation":
             sample = status.get("temporal")
@@ -100,10 +102,11 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             legacy = status.get('job', {})
             lines = scene_render.summary_lines(requested, render.get('effective'))
             if not requested and legacy.get('engine'):
-                lines = (f"{legacy['engine']} · legacy capture", 'Device details were not recorded by this job',
-                         f"{legacy.get('samples', 0)} samples")
+                lines = (translate("{engine} · legacy capture", engine=legacy["engine"]),
+                         translate("Device details were not recorded by this job"),
+                         translate("Samples: {count}", count=legacy.get("samples", 0)))
             for line in lines:
-                job.label(text=line)
+                job.label(text=translate(line), translate=False)
         if phase in workflow.TRAINING_PHASES and not external:
             row = job.split(factor=.38, align=True)
             row.enabled = flags["pause"]
@@ -261,8 +264,11 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
         if status.get("preview_note"):
             wrapped(details, status["preview_note"])
         if status.get("geometry_error"):
-            wrapped(details, "Capture cameras: " + status["geometry_error"] + ". Model updates continue; camera metadata retries automatically.")
-        details.label(text="Session: " + Path(settings.attached_session or settings.job_directory).name[:8])
+            wrapped(details, translate(
+                "Capture cameras: {detail}. Model updates continue; camera metadata retries automatically.",
+                detail=status["geometry_error"]))
+        session = Path(settings.attached_session or settings.job_directory).name[:8]
+        details.label(text=translate("Session: {id}", id=session), translate=False)
         if result:
             details.prop(settings, "preview_hold_seconds", text="Preview settling (s)")
             wrapped(details, "Trainer colors provides a separate navigable view for color comparison.")
