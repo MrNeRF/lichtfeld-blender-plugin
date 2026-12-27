@@ -83,7 +83,9 @@ for index, locale in enumerate(ui_text.LOCALES):
         assert bpy.app.translations.pgettext_iface(key) == native, (locale, key)
         assert ui_text.translate(key, context=ui_text.CONTEXT) == catalog[key][index], (locale, key)
     for property_name in ("capture_region_object", "rig_auto_fit", "rig_radius", "rig_distance_layers",
-                          "rig_nearest_percent", "rig_custom_layer_spacing", "animation_step", "rig_path_sampling"):
+                          "rig_nearest_percent", "rig_custom_layer_spacing", "animation_step", "rig_path_sampling",
+                          "rig_radial_orientation", "rig_lens", "engine", "seed_points", "sh_degree",
+                          "strategy", "rotation_lr", "opacity_lr", "grow_fraction", "refine_every"):
         prop = bpy.context.scene.lichtfeld_training.bl_rna.properties[property_name]
         assert bpy.app.translations.pgettext_tip(prop.description, prop.translation_context) == catalog[prop.description][index], (locale, property_name)
     for rna in operator_types:
