@@ -9,7 +9,7 @@ import uuid
 import bpy
 from mathutils import Matrix
 from .session_reader import Observer, blender_fields
-from .ui_text import error_message
+from .ui_text import error_message, render_diagnostic, translate
 from .visibility import set_hidden, source_steps, object_steps
 from .session_geometry import source_model_transform
 
@@ -277,7 +277,8 @@ class Binding:
         details = ([f"Training step {step:,}" + (f" / {total:,}" if total else "")]
                    if 'iteration' in status else [])
         if status.get("job", {}).get("capture_only"):
-            details = [status.get("message", "Dataset capture only; no training")]
+            details = [translate(render_diagnostic(
+                status.get("message", "Dataset capture only; no training"), status.get("message_translation")))]
             if status.get("export_directory"):
                 assign(settings, "dataset_job_directory", status["export_directory"])
                 details.append("Dataset: " + status["export_directory"])
@@ -313,7 +314,8 @@ class Binding:
         elif phase == "training animation":
             animation_step = step if status.get("temporal") else counter(status.get("animation_step", 0))
             animation_steps = counter(status.get("animation_steps", 0)) or total
-            details = [status.get("message", "Training animation")]
+            details = [translate(render_diagnostic(
+                status.get("message", "Training animation"), status.get("message_translation")))]
             if animation_steps:
                 details.append(f"Step {animation_step:,} / {animation_steps:,}")
             assign(settings, "progress", min(1, animation_step / max(1, animation_steps)))

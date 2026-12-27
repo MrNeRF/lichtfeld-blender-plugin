@@ -31,7 +31,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
               icon="LINKED" if external else "RENDER_STILL")
     completed_sequence = animation and phase == "completed" and status.get("sequence_frames")
     if animation and status.get("message") and not completed_sequence:
-        wrapped(job, status["message"])
+        wrapped(job, render_diagnostic(status["message"], status.get("message_translation")))
     if external or (capture_only and not animation):
         phase_label = workflow.status_label(phase)
         job.label(text=phase_label, text_ctxt=CONTEXT if phase_label in CONTEXT_ONLY else "")

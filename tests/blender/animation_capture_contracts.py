@@ -191,12 +191,23 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
         assert bpy.ops.lichtfeld.start_training() == {"FINISHED"}, settings.detail
     job_root = Path(settings.job_directory)
     live_frames = set()
+    translated_capture_messages = []
+    if export_sequence:
+        view = bpy.context.preferences.view
+        view.use_translate_interface = True
+        view.language = 'it_IT'
     def finished(*, stop_after_first=False, stop_capture=False, supervisor_pid=None):
         deadline = time.monotonic() + 240
         requested = False
         while time.monotonic() < deadline:
             extension.poll_jobs()
             state = extension.read_json(job_root / "state.json", {})
+            details = state.get("message_translation")
+            if export_sequence and details and details.get("template") == "Capturing frame {frame} ({index}/{count})":
+                raw = state["message"]
+                message = extension.ui_text.render_diagnostic(raw, details)
+                assert message == raw
+                translated_capture_messages.append(extension.ui_text.translate(message))
             if expect_live:
                 from lichtfeld_training import animation_preview
                 preview = animation_preview.current(scene)
@@ -228,6 +239,8 @@ if "--backend" in sys.argv or "--export-sequence" in sys.argv:
 
     if export_sequence:
         state = finished()
+        assert "Cattura del fotogramma 1 (1/2)" in translated_capture_messages, translated_capture_messages
+        print("ANIMATION_SUPERVISOR_PROGRESS_TRANSLATED_PASS", flush=True)
         assert state.get("state") == "completed", state
         output = Path(state["export_directory"])
         sequence = extension.read_json(output / "sequence.json")

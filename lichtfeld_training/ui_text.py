@@ -87,7 +87,7 @@ def error_message(error):
 
 
 def diagnostic_translation(error):
-    message = error_message(error)
+    message = error if isinstance(error, str) else error_message(error)
     if isinstance(message, LocalizedMessage):
         return {'template': message.template, 'values': message.values}
     return None

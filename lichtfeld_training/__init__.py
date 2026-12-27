@@ -1666,7 +1666,7 @@ class LF_OT_start(bpy.types.Operator):
             settings.running = True
             settings.status = "Preparing capture"
             if job.get("animation"):
-                settings.detail = f'Preparing {len(job["animation"]["frames"])} frames'
+                settings.detail = translate("Preparing {count} frames", count=len(job["animation"]["frames"]))
             else:
                 settings.detail = "Capture and export only; no trainer will be started" if export_directory else "LichtFeld runs without opening its window"
             settings.progress = 0

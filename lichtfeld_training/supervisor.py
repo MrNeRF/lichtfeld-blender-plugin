@@ -22,7 +22,7 @@ from job_control import stop_requested, claim_training_start
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, training_config, training_command, verify_artifact, digest, verified_training_outcome
 from render_devices import arguments as render_arguments
 from capture_settings import TEST_IMAGE
-from ui_text import diagnostic_translation, render_diagnostic
+from ui_text import LocalizedMessage, diagnostic_translation, error_message, render_diagnostic
 
 
 _GEOMETRY_TEMP = re.compile(r"^lf_[0-9a-f]{32}_(?:Depth|Normal)_\d{6}_.+\.exr$")
@@ -243,7 +243,8 @@ def run_animation_batch(root, backend, plan, config, *, evaluation=False, heartb
     summary_path = attempt_root / "summary.json"
     atomic_json(manifest_path, {**manifest, "jobs": queue})
     if cancelled():
-        raise InterruptedError(f"Animation stopped. {len(accepted)} of {len(jobs)} splats saved.")
+        raise InterruptedError(LocalizedMessage(
+            "Animation stopped. {saved} of {total} splats saved.", saved=len(accepted), total=len(jobs)))
     log_path = attempt_root / "training.log"
     started = re.compile(rb"^\[Batch Job (\d+)/(\d+)\] Starting: (frame_[0-9]+)\s*$")
     stepping = re.compile(rb"^Training \[[^\]]*\][^\r\n]*? (\d+)/(\d+) \| Loss:")
@@ -316,7 +317,8 @@ def run_animation_batch(root, backend, plan, config, *, evaluation=False, heartb
                                      "capture": captures[job["name"]], "sha256": digest(exported)}
     atomic_json(result_path, accepted)
     if stop_deadline is not None and len(accepted) < len(jobs):
-        raise InterruptedError(f"Animation stopped. {len(accepted)} of {len(jobs)} splats saved.")
+        raise InterruptedError(LocalizedMessage(
+            "Animation stopped. {saved} of {total} splats saved.", saved=len(accepted), total=len(jobs)))
     return accepted
 
 
@@ -403,7 +405,8 @@ def export_animation(job, state, heartbeat, cancelled):
         if cancelled():
             raise InterruptedError("Animation dataset export stopped")
         name = f'frame_{entry["ordinal"]:06d}'
-        state("exporting dataset", message=f'Exporting frame {entry["frame"]} ({i}/{len(entries)})')
+        state("exporting dataset", message=LocalizedMessage(
+            'Exporting frame {frame} ({index}/{count})', frame=entry["frame"], index=i, count=len(entries)))
         if name in exports:
             path = destination / exports[name]
             if path.resolve().parent != destination.resolve():
@@ -436,7 +439,7 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
         validate_temporal_capture(len(frames), plan["fps"], job.get("enable_eval"))
     retry = source is None
     if not retry:
-        state("preparing capture", message=f"Preparing {len(frames)} frames",
+        state("preparing capture", message=LocalizedMessage("Preparing {count} frames", count=len(frames)),
               animation_retry=True, capture_pending=True)
     if retry and job.get("temporal_training") and (root / "temporal-result.json").is_file():
         run_temporal_animation(job, state, heartbeat, cancelled)
@@ -462,7 +465,8 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
         if cancelled():
             raise InterruptedError("Animation stopped during capture")
         if retry:
-            state("finalizing capture", message=f'Checking saved frame {entry["frame"]} ({index}/{len(frames)})')
+            state("finalizing capture", message=LocalizedMessage(
+                'Checking saved frame {frame} ({index}/{count})', frame=entry["frame"], index=index, count=len(frames)))
             try:
                 validate_frame()
                 continue
@@ -477,8 +481,10 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
         path = folder / "job.json"
         atomic_json(path, frame_job)
         def frame_state(phase, **values):
-            values.update(message=f'Capturing frame {entry["frame"]} ({index}/{len(frames)})',
-                          animation_retry=True, capture_pending=True, capture_ordinal=entry["ordinal"])
+            message = LocalizedMessage(
+                'Capturing frame {frame} ({index}/{count})', frame=entry["frame"], index=index, count=len(frames))
+            values.update(message=message, animation_retry=True, capture_pending=True,
+                          capture_ordinal=entry["ordinal"])
             state(phase, **values)
         render_capture(path, frame_job, source, frame_state, heartbeat, cancelled)
         validate_frame()
@@ -490,7 +496,8 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
     config = root / "training.json"
     if not config.is_file():
         atomic_json(config, training_config(job))
-    state("training animation", message=f"Training {len(frames)} frames", animation_retry=True, capture_pending=False)
+    state("training animation", message=LocalizedMessage("Training {count} frames", count=len(frames)),
+          animation_retry=True, capture_pending=False)
     if cancelled():
         raise InterruptedError("Animation stopped before training")
     if job.get("temporal_training"):
@@ -501,7 +508,9 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
                                   heartbeat=heartbeat, cancelled=cancelled,
                                   preview_job=job if job.get("animation_live_preview", True) else None,
                                   progress=lambda frame, current, total, step, steps, preview: state(
-                                      "training animation", message=f"Training frame {frame} ({current}/{total} this run)",
+                                      "training animation", message=LocalizedMessage(
+                                          "Training frame {frame} ({index}/{count} this run)",
+                                          frame=frame, index=current, count=total),
                                       animation_run_index=current, animation_run_count=total,
                                       animation_step=step, animation_steps=steps,
                                       animation_preview=preview))
@@ -526,7 +535,7 @@ def supervise_animation(job, source, state, heartbeat, cancelled):
         sequence.append(target.name)
     atomic_json(index_path, results)
     write_sequence(output, plan, sequence, "ply")
-    state("completed", message=f"Saved {len(frames)} splats", sequence_frames=len(frames),
+    state("completed", message=LocalizedMessage("Saved {count} splats", count=len(frames)), sequence_frames=len(frames),
           export_directory=str(output))
 
 
@@ -588,8 +597,8 @@ def run_temporal_animation(job, state, heartbeat, cancelled):
         if run(command, "training animation") == "stopped":
             partial = destination / "temporal-partial.ply"
             saved = partial.is_file() and partial.stat().st_size > 0
-            state("stopped", message=("Training stopped. Saved " + partial.name if saved else "Training stopped."),
-                  partial_model=str(partial) if saved else "")
+            message = LocalizedMessage("Training stopped. Saved {name}", name=partial.name) if saved else "Training stopped."
+            state("stopped", message=message, partial_model=str(partial) if saved else "")
             return
         model = destination / "temporal.ply"
         atomic_json(receipt, {"path": model.relative_to(root).as_posix(), "bytes": model.stat().st_size,
@@ -681,6 +690,9 @@ def supervise(job_path, *, retry_animation=False):
             missing = [entry["frame"] for entry in entries if f'frame_{entry["ordinal"]:06d}' not in results]
             values.update(animation_saved=len(entries)-len(missing), animation_missing=missing[:12],
                           animation_total=len(entries))
+        message = values.get("message")
+        if isinstance(message, LocalizedMessage):
+            values["message_translation"] = diagnostic_translation(message)
         atomic_json(root / "state.json", {"job_id": job["id"], "control_protocol": 1, "state": phase,
                                          "supervisor_pid": os.getpid(), "updated": time.time(),
                                          **({"animation_retry": animation_retry, "capture_pending": capture_pending} if job.get("animation") else {}),
@@ -812,7 +824,7 @@ def supervise(job_path, *, retry_animation=False):
               message="Final model" if outcome == "completed" else
                       "Best evaluated model" if best.get("score") else "Last valid model")
     except InterruptedError as error:
-        state("stopped", message=str(error))
+        state("stopped", message=error_message(error))
     except Exception as error:
         # Reporting is best effort: a full/unavailable disk must never skip cleanup.
         try:
