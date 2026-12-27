@@ -2458,7 +2458,7 @@ class LF_OT_model_view(bpy.types.Operator):
     bl_label = "Change viewed training model"
     bl_description = "Switch models without changing training or saved files"
 
-    mode: EnumProperty(translation_context=UI_CONTEXT, items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
+    mode: EnumProperty(items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
 
     def execute(self, context):
         scene = preview_scene.source_scene(context.scene) or context.scene

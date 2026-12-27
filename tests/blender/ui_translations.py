@@ -61,8 +61,11 @@ for index, locale in enumerate(ui_text.LOCALES):
 
 view.language = 'tr_TR'
 turkish = ui_text.LOCALES.index('tr_TR')
-for label in ("Capture", "Count", "Current", "Range", "Render"):
+for label in ("Capture", "Count", "Current", "Range", "Sampling", "Scene range"):
     assert ui_text.translate(label, context=ui_text.CONTEXT) == catalog[label][turkish], label
+view.language = 'de_DE'
+for label in ("Scene range", "Custom range", "Sampling"):
+    assert ui_text.translate(label, context=ui_text.CONTEXT) == catalog[label][ui_text.LOCALES.index('de_DE')], label
 settings = bpy.context.scene.lichtfeld_training.bl_rna.properties
 for prop in ("animation_range", "rig_path_sampling"):
     assert settings[prop].translation_context == ui_text.CONTEXT, prop
