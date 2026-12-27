@@ -305,6 +305,20 @@ for end, expected in (
         if end == 12:
             assert ui_text.translate("Evaluate model") in ui_text.translate(expected)
 
+# Portal and the trainer both use the same bounded PLY parser.
+from io import BytesIO
+
+try:
+    extension.session_reader.read_ply(BytesIO(b"not a PLY"))
+except ValueError as error:
+    expected = "Expected a binary Gaussian PLY"
+    assert str(error) == expected
+    for index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        assert ui_text.translate_error(error) == catalog[expected][index]
+else:
+    raise AssertionError("Corrupt PLY was accepted")
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}

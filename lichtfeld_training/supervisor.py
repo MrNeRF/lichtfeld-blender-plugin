@@ -652,9 +652,10 @@ def supervise(job_path, *, retry_animation=False):
     except Exception as error:
         # Even errors before controller creation must finish the visible job.
         try:
+            message = LocalizedMessage('Cannot read training job: {detail}', detail=str(error))
             atomic_json(job_path.parent / 'state.json', {
                 'job_id': job_path.parent.name, 'state': 'failed',
-                'error': 'Cannot read training job: ' + str(error), 'updated': time.time()})
+                'error': message, 'error_translation': diagnostic_translation(message), 'updated': time.time()})
         except OSError:
             pass
         return
