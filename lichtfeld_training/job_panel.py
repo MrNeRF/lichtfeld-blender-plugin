@@ -3,7 +3,7 @@
 """Stable job controls: snapshot staging is deliberately absent from UI policy."""
 from pathlib import Path
 from . import workflow, scene_render
-from .ui_text import draw_disclosure, translate
+from .ui_text import CONTEXT, draw_disclosure, translate
 
 
 def draw(layout, context, settings, status, reader_error, wrapped, color_view=False, status_error=False, reader_stopped=False):
@@ -153,7 +153,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                 row.enabled = not busy
                 viewing_best = status.get("viewer_mode") == "best"
                 row.operator("lichtfeld.model_view", text="Final model" if compare_saved else "Current",
-                             depress=not viewing_best).mode = "CURRENT"
+                             text_ctxt=CONTEXT if not compare_saved else '', depress=not viewing_best).mode = "CURRENT"
                 best_row = row.row(align=True)
                 best_row.enabled = bool(best)
                 best_row.operator("lichtfeld.model_view", text="Best evaluated", depress=viewing_best).mode = "BEST"
