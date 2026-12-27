@@ -520,7 +520,7 @@ class LF_OT_close_capture_framing(bpy.types.Operator):
         if missing_source:
             message = ('The source scene was removed. The preview will be cleaned up when no window uses it.'
                        if remains_open else 'The source scene was removed. Returned to another scene and cleaned up the preview.')
-            self.report({'WARNING'}, message)
+            self.report({'WARNING'}, translate(message))
         return {'FINISHED'}
 
 
@@ -551,7 +551,7 @@ class LF_OT_toggle_capture_camera(bpy.types.Operator):
         preview = context.scene
         camera = preview[ORIGINAL_CAMERA]
         if not bpy.app.background and bpy.ops.ed.undo_push.poll():
-            bpy.ops.ed.undo_push(message='Before changing capture inclusion')
+            bpy.ops.ed.undo_push(message=translate("Before changing capture inclusion"))
         was_excluded = bool(camera.get(CAMERA_EXCLUDED))
         if was_excluded:
             del camera[CAMERA_EXCLUDED]
@@ -780,7 +780,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
         if bpy.data.is_dirty or context.scene != source or initial != preflight.signature(context):
             raise ValueError('The capture setup changed. Save and try again.')
         if capture['errors']:
-            raise ValueError(' '.join(capture['errors']))
+            raise ValueError(' '.join(translate(message) for message in capture['errors']))
         settings.capture_preview_index = min(settings.capture_preview_index, capture['camera_count'])
         job = capture_job(context, capture)
         job.update(purpose='test_render', capture_only=True)
@@ -798,7 +798,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
                 target_area = area if any(item == area for item in window.screen.areas) else None
                 yield from open_steps(source, window, target_area)
             except (ValueError, ReferenceError, RuntimeError) as error:
-                ui_runtime.report_notice('WARNING', 'Could not restore framing: ' + str(error))
+                ui_runtime.report_notice('WARNING', translate("Could not restore framing: {detail}", detail=translate(str(error))))
             finally:
                 settings.operation_busy = True
         if (not bpy.app.background and not settings.test_render_cancel and
@@ -833,7 +833,7 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
             ui_runtime.report_notice('INFO', 'Test render cancelled')
             return
         if state.get('state') != 'completed':
-            raise RuntimeError(state.get('error', 'Test render failed. See render.log in ' + job['root']))
+            raise RuntimeError(state.get('error', translate("Test render failed. See render.log in {folder}", folder=job["root"])))
         path = str(root / state['image'])
         previous = settings.test_render_image
         settings.test_render_image = path
@@ -902,7 +902,7 @@ class LF_OT_render_capture_test(bpy.types.Operator):
                 if bpy.ops.wm.save_mainfile('EXEC_DEFAULT') != {'FINISHED'}:
                     return {'CANCELLED'}
         except RuntimeError as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
         source.lichtfeld_training.operation_busy = True
         source.lichtfeld_training.test_render_active = True
@@ -968,7 +968,7 @@ class LF_OT_show_test_image(bpy.types.Operator):
             show_test_viewer(context, source, load_test_image(path))
             return {'FINISHED'}
         except (OSError, RuntimeError, KeyError) as error:
-            self.report({'ERROR'}, str(error))
+            self.report({'ERROR'}, translate(str(error)))
             return {'CANCELLED'}
 
 

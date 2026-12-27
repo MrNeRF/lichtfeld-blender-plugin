@@ -1515,7 +1515,7 @@ class LF_OT_notice(bpy.types.Operator):
     message: StringProperty()
 
     def execute(self, context):
-        self.report({self.level}, self.message)
+        self.report({self.level}, translate(self.message))
         return {"FINISHED"}
 
 
