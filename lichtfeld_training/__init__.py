@@ -1286,10 +1286,10 @@ class LF_OT_create_capture_region(bpy.types.Operator):
     def poll(cls, context):
         settings = context.scene.lichtfeld_training
         if context.mode != 'OBJECT':
-            cls.poll_message_set("Return to Object Mode to create a capture region")
+            cls.poll_message_set(translate("Return to Object Mode to create a capture region"))
             return False
         if settings.running or settings.operation_busy or rig_edit.live_root(settings) or rig_edit.render_busy(context):
-            cls.poll_message_set("Finish the current operation before creating a capture region")
+            cls.poll_message_set(translate("Finish the current operation before creating a capture region"))
             return False
         return not settings.capture_region_object
 
@@ -1585,13 +1585,13 @@ class LF_OT_start(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         if workflow.capture_only(context.scene.lichtfeld_training):
-            cls.poll_message_set("Use the dataset export action for this task")
+            cls.poll_message_set(translate("Use the dataset export action for this task"))
             return False
         if context.scene.lichtfeld_training.dataset_mode == "REUSE":
-            cls.poll_message_set("Use Train saved images from scratch for the selected dataset")
+            cls.poll_message_set(translate("Use Train saved images from scratch for the selected dataset"))
             return False
         if context.scene.lichtfeld_training.attached_session:
-            cls.poll_message_set("Disconnect the viewer before starting a new job in this scene")
+            cls.poll_message_set(translate("Disconnect the viewer before starting a new job in this scene"))
             return False
         if context.scene.lichtfeld_training.running:
             return False
@@ -1600,12 +1600,12 @@ class LF_OT_start(bpy.types.Operator):
             return False
         try:
             if not preferences(context).backend_path:
-                cls.poll_message_set("Choose the LichtFeld executable in the add-on preferences")
+                cls.poll_message_set(translate("Choose the LichtFeld executable in the add-on preferences"))
                 return False
             if context.scene.lichtfeld_training.operation_busy:
                 return False
             if not bpy.data.filepath or bpy.data.is_dirty:
-                cls.poll_message_set("Save the .blend before capture")
+                cls.poll_message_set(translate("Save the .blend before capture"))
                 return False
             if bpy.app.background:
                 cameras_for(context.scene.lichtfeld_training)
@@ -1762,7 +1762,7 @@ class LF_OT_export_dataset(bpy.types.Operator):
             cls.poll_message_set(issue)
             return False
         if not bpy.data.filepath or bpy.data.is_dirty:
-            cls.poll_message_set("Save the .blend before exporting its exact saved revision")
+            cls.poll_message_set(translate("Save the .blend before exporting its exact saved revision"))
             return False
         if bpy.app.background or not capture_setup_visible(context):
             return True
