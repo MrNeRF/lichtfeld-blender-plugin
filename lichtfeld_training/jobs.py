@@ -13,9 +13,11 @@ import uuid
 if __package__:
     from .bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, verify_artifact, preview_sh_limit, capture_mask_mode, capture_mask_outputs, SCHEMA
     from .capture_settings import TEST_IMAGE, validate_view_count
+    from .ui_text import LocalizedMessage, LocalizedValueError
 else:
     from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, verify_artifact, preview_sh_limit, capture_mask_mode, capture_mask_outputs, SCHEMA
     from capture_settings import TEST_IMAGE, validate_view_count
+    from ui_text import LocalizedMessage, LocalizedValueError
 
 
 def verify_backend(path):
@@ -36,8 +38,10 @@ def verify_backend(path):
                          "before capture because it lacks headless Python script execution.")
     if probe.returncode or b"LFS_BLENDER_API_READY" not in probe.stdout:
         detail = (probe.stdout + probe.stderr).decode("utf-8", errors="replace")[-700:].strip()
-        raise ValueError("The training API compatibility check failed. Update LichtFeld Studio or choose another installation." + (" " + detail if detail else ""))
-    return version + '. Training APIs verified.'
+        raise LocalizedValueError(
+            "The training API compatibility check failed. Update LichtFeld Studio or choose another installation.{detail}",
+            detail=" " + detail if detail else "")
+    return LocalizedMessage('{version}. Training APIs verified.', version=version)
 
 
 def prepare_optimizer(job):
@@ -104,7 +108,7 @@ def resume_data(directory, iterations, *, backend, jobs_directory, connection_di
         raise ValueError("No saved checkpoint is available")
     step = read_json(previous / "runtime.json", {}).get("iteration", 0)
     if iterations <= step:
-        raise ValueError(f"Increase Training steps above {step:,}")
+        raise LocalizedValueError("Increase Training steps above {step:,}", step=step)
     if not job.get('dataset_root'):
         origin = job
         visited = set()

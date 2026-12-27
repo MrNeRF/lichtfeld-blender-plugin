@@ -19,8 +19,18 @@ s.running=True;s.status='Rendering';s.detail='Original status'
 def immediate(fn,callback=None,failure=None):
  try:fn()
  except Exception as e:failure(str(e))
-with patch.object(ext.ui_runtime,'submit',side_effect=immediate),patch.object(ext.jobs,'open_folder',side_effect=PermissionError('folder denied')):
- bpy.ops.lichtfeld.open_job()
+view = bpy.context.preferences.view
+old_language, old_translation = view.language, view.use_translate_interface
+view.use_translate_interface = True
+view.language = 'it_IT'
+with (patch.object(ext.ui_runtime,'submit',side_effect=immediate),
+      patch.object(ext.ui_runtime,'report_notice') as notice,
+      patch.object(ext.jobs,'open_folder',side_effect=PermissionError('folder denied'))):
+ s.job_directory = '/example/working-job'
+ assert bpy.ops.lichtfeld.open_job() == {'FINISHED'}
+ notice.assert_called_once_with('WARNING', 'Impossibile aprire la cartella del job: folder denied')
+ s.job_directory = ''
+view.language, view.use_translate_interface = old_language, old_translation
 assert s.running and s.status=='Rendering' and s.detail=='Original status'
 s.running=False
 with tempfile.TemporaryDirectory() as directory:

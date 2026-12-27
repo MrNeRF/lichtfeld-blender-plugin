@@ -82,8 +82,10 @@ class NativeCompatibility(unittest.TestCase):
                 jobs.verify_backend('selected-backend')
         failing = types.SimpleNamespace(returncode=1, stdout=b'', stderr=b'RuntimeError: lacks required training-adapter APIs')
         with patch.object(jobs.subprocess, 'run', side_effect=[version, failing]):
-            with self.assertRaisesRegex(ValueError, 'training-adapter APIs'):
+            with self.assertRaisesRegex(ValueError, 'training-adapter APIs') as failed:
                 jobs.verify_backend('selected-backend')
+            self.assertEqual(failed.exception.args[0].values,
+                             {'detail': ' RuntimeError: lacks required training-adapter APIs'})
 
     def test_module_capabilities_are_required_not_version_text(self):
         hooks = type('Hooks', (), {name: lambda self, callback: None for name in

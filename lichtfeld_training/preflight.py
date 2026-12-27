@@ -186,7 +186,7 @@ def environment(prefs,force=False,capture_only=False,*,advisory=False):
   def done(value):
    if _pending.get(key,(None,))[0] is token:
     _environment[key]={**value,'generation':generation};_pending.pop(key,None)
-  def fail(error):done({'ok':False,'message':str(error),'backend':False,'folder':False})
+  def fail(error):done({'ok':False,'message':error,'backend':False,'folder':False})
   version=known.get('backend_version') if known and not force else None
   identity=known.get('backend_identity') if known and not force else None
   warning=known.get('temporal_warning') if identity and known.get('temporal_verified') else None

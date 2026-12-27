@@ -258,7 +258,7 @@ class LichtFeldPreferences(bpy.types.AddonPreferences):
         row.operator("lichtfeld.verify_installation", icon="CHECKMARK")
         if self.backend_path:
             installation = preflight.environment(self, advisory=True)
-            for line in textwrap.wrap(installation['message'], width=70):
+            for line in textwrap.wrap(translate(installation['message']), width=70):
                 layout.label(text=line)
             if warning := installation.get("temporal_warning"):
                 warning_box = layout.box()
@@ -2193,7 +2193,7 @@ class LF_OT_resume(bpy.types.Operator):
             settings.running = True
         def failed(error):
             settings.operation_busy = False
-            ui_runtime.report_notice('ERROR', 'Could not continue training: ' + error)
+            ui_runtime.report_notice('ERROR', translate('Could not continue training: {detail}', detail=translate(error)))
         ui_runtime.submit(work, done, failed)
         return {"FINISHED"}
 
@@ -2368,16 +2368,25 @@ class LF_OT_folder(bpy.types.Operator):
     def execute(self, context):
         scene = context.scene
         current = ui_runtime.peek(scene)
-        path = (current.status.get("export_directory", "") if current else "") if self.dataset else scene.lichtfeld_training.job_directory
-        label = "dataset folder" if self.dataset else "job folder"
+        status = current.status if current else {}
         if self.partial:
-            model = current.status.get("partial_model") if current else None
+            model = status.get("partial_model")
             path = str(Path(model).parent) if model else ""
-            label = "partial PLY folder"
+            unavailable = "The partial PLY folder is not available yet"
+            failure = "Could not open partial PLY folder: {detail}"
+        elif self.dataset:
+            path = status.get("export_directory", "")
+            unavailable = "The dataset folder is not available yet"
+            failure = "Could not open dataset folder: {detail}"
+        else:
+            path = scene.lichtfeld_training.job_directory
+            unavailable = "The job folder is not available yet"
+            failure = "Could not open job folder: {detail}"
         if not path:
-            self.report({"WARNING"}, "The " + label + " is not available yet")
+            self.report({"WARNING"}, translate(unavailable))
             return {"CANCELLED"}
-        ui_runtime.submit(lambda: jobs.open_folder(path), failure=lambda error: ui_runtime.report_notice("WARNING", "Could not open " + label + ": " + str(error)))
+        ui_runtime.submit(lambda: jobs.open_folder(path), failure=lambda error: ui_runtime.report_notice(
+            "WARNING", translate(failure, detail=translate(error))))
         return {"FINISHED"}
 
 
