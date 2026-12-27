@@ -14,6 +14,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, digest, artifact_path, capture_mask_outputs
 from capture_observations import DepthCoverageError
+from ui_text import diagnostic_translation
 
 
 def render_test_image(root):
@@ -465,6 +466,7 @@ def render_dataset(job_path, reuse_images=False):
             status = read_json(root / 'capture-render.json', {})
             status = status if isinstance(status, dict) else {}
             status.pop('error', None)
+            status.pop('error_translation', None)
             atomic_json(root / 'capture-render.json', {**status, 'state': 'completed'})
         except (OSError, ValueError) as error:
             print(f'Could not update render diagnostics: {error}', flush=True)
@@ -481,7 +483,10 @@ if __name__ == "__main__":
             report = read_json(failure_root/'capture-render.json', {})
             if isinstance(error, DepthCoverageError):
                 report['retry_finalization'] = False
-            atomic_json(failure_root/'capture-render.json', {**report, 'state':'failed', 'error':str(error)})
+            atomic_json(failure_root/'capture-render.json', {
+                **report, 'state': 'failed', 'error': str(error),
+                'error_translation': diagnostic_translation(error),
+            })
         except Exception:
             pass  # Preserve the actual render exception if diagnostics cannot be saved.
         raise

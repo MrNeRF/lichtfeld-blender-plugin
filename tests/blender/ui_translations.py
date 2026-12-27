@@ -252,6 +252,32 @@ with (patch.object(animation.jobs, "read_job", return_value={"animation": {"fram
     else:
         raise AssertionError("Mismatched animation frame was accepted")
 
+from lichtfeld_training.capture_region import check_instance_asset
+
+asset = bpy.data.collections.new("Portrait")
+asset.hide_render = True
+instance = bpy.data.objects.new("Camera {name}", None)
+instance.instance_type = 'COLLECTION'
+instance.instance_collection = asset
+try:
+    check_instance_asset(asset, instance)
+except ValueError as error:
+    report = json.loads(json.dumps({
+        "error": str(error), "error_translation": ui_text.diagnostic_translation(error),
+    }))
+    raw, details = report["error"], report["error_translation"]
+    diagnostic = ui_text.render_diagnostic(raw, details)
+    assert diagnostic == raw and diagnostic is not raw
+    for index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        expected = catalog[details["template"]][index].format(name=instance.name, collection=asset.name)
+        assert ui_text.translate(diagnostic) == expected
+        assert ui_text.translate(ui_text.render_diagnostic(raw, None)) == raw
+        assert ui_text.render_diagnostic("Different failure", details) == "Different failure"
+        assert ui_text.render_diagnostic(raw, {"template": "{a.__class__}", "values": {"a": 1}}) == raw
+else:
+    raise AssertionError("Mismatched collection visibility was accepted")
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}

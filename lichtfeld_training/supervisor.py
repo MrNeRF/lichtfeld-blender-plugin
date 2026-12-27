@@ -22,6 +22,7 @@ from job_control import stop_requested, claim_training_start
 from bridge_core import atomic_json, read_json, read_job_json, read_dataset_json, training_config, training_command, verify_artifact, digest, verified_training_outcome
 from render_devices import arguments as render_arguments
 from capture_settings import TEST_IMAGE
+from ui_text import diagnostic_translation, render_diagnostic
 
 
 _GEOMETRY_TEMP = re.compile(r"^lf_[0-9a-f]{32}_(?:Depth|Normal)_\d{6}_.+\.exr$")
@@ -362,7 +363,7 @@ def render_capture(job_path, job, source, state, heartbeat, cancelled):
                     continue  # The worker owns journal/image validation, not the supervisor.
                 render_error = report.get('error')
                 if render_error:
-                    raise RuntimeError(render_error)
+                    raise RuntimeError(render_diagnostic(render_error, report.get('error_translation')))
                 if single_render:
                     raise RuntimeError('Test rendering failed. See render.log.')
                 if complete:
@@ -815,7 +816,8 @@ def supervise(job_path, *, retry_animation=False):
     except Exception as error:
         # Reporting is best effort: a full/unavailable disk must never skip cleanup.
         try:
-            state("failed", error=str(error), result=read_json(root / "best.json"))
+            state("failed", error=str(error), error_translation=diagnostic_translation(error),
+                  result=read_json(root / "best.json"))
         except Exception:
             pass
         try:

@@ -3,7 +3,7 @@
 """Stable job controls: snapshot staging is deliberately absent from UI policy."""
 from pathlib import Path
 from . import workflow, scene_render
-from .ui_text import CONTEXT, CONTEXT_ONLY, draw_disclosure, translate
+from .ui_text import CONTEXT, CONTEXT_ONLY, draw_disclosure, render_diagnostic, translate
 
 
 def draw(layout, context, settings, status, reader_error, wrapped, color_view=False, status_error=False, reader_stopped=False):
@@ -38,7 +38,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
     job_error = status.get('error') or (settings.detail if not status and phase == 'failed' else '')
     if job_error:
         job.label(text='Job needs attention', icon='ERROR')
-        wrapped(job, job_error)
+        wrapped(job, render_diagnostic(job_error, status.get('error_translation')))
     if reader_stopped:
         job.operator("lichtfeld.reconnect_job", text="Reconnect viewer", icon="FILE_REFRESH")
     if not capture_only and phase in workflow.TERMINAL and 'iteration' in status:
@@ -254,7 +254,8 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
             for line in scene_render.summary_lines(render.get('requested'), render.get('effective')):
                 wrapped(details, line)
             if render.get('error'):
-                wrapped(details, str(render['error'])[:2048])
+                raw = str(render['error'])[:2048]
+                wrapped(details, render_diagnostic(raw, render.get('error_translation')))
         if settings.detail:
             wrapped(details, settings.detail)
         if status.get("preview_note"):

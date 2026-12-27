@@ -3,6 +3,7 @@
 """Pixel-measured paragraphs; wrapping adapts to sidebar width and UI scale."""
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 # English is the source language. The column order matches ui_translations.json.
@@ -37,10 +38,15 @@ CONTEXT_ONLY |= {
 LOCALES = ('de_DE', 'es', 'fr_FR', 'it_IT', 'ja_JP', 'ko_KR', 'nl_NL', 'pl_PL', 'zh_HANS', 'tr_TR')
 
 
+@lru_cache(maxsize=1)
+def _catalog():
+    return json.loads(Path(__file__).with_name('ui_translations.json').read_text(encoding='utf-8'))
+
+
 def register_translations(module_name):
     from bpy.app import translations
 
-    catalog = json.loads(Path(__file__).with_name('ui_translations.json').read_text(encoding='utf-8'))
+    catalog = _catalog()
     defaults = (translations.contexts.default, translations.contexts.operator_default)
     messages = {}
     for index, locale in enumerate(LOCALES):
@@ -76,7 +82,29 @@ class LocalizedValueError(ValueError):
 
 
 def error_message(error):
-    return error.args[0] if isinstance(error, LocalizedValueError) else str(error)
+    return error.args[0] if len(error.args) == 1 and isinstance(error.args[0], LocalizedMessage) else str(error)
+
+
+def diagnostic_translation(error):
+    message = error_message(error)
+    if isinstance(message, LocalizedMessage):
+        return {'template': message.template, 'values': message.values}
+    return None
+
+
+def render_diagnostic(raw, details):
+    if not isinstance(details, dict):
+        return raw
+    template, values = details.get('template'), details.get('values')
+    if not isinstance(template, str) or template not in _catalog() or not isinstance(values, dict):
+        return raw
+    if any(type(value) not in (str, int, float, bool) for value in values.values()):
+        return raw
+    try:
+        message = LocalizedMessage(template, **values)
+    except (ValueError, KeyError, TypeError, IndexError):
+        return raw
+    return message if message == raw else raw
 
 
 def translate(text, *, context=None, **values):

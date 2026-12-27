@@ -6,7 +6,7 @@ import time
 
 import bpy
 from . import capture_settings, ui_runtime
-from .ui_text import draw_paragraph, translate
+from .ui_text import draw_paragraph, render_diagnostic, translate
 from .visibility import object_steps
 
 SOURCE = 'lichtfeld_capture_preview_source'
@@ -833,7 +833,10 @@ def test_image_steps(context, *, source=None, window=None, area=None, framing=Fa
             ui_runtime.report_notice('INFO', 'Test render cancelled')
             return
         if state.get('state') != 'completed':
-            raise RuntimeError(state.get('error', translate("Test render failed. See render.log in {folder}", folder=job["root"])))
+            error = state.get('error')
+            if error:
+                raise RuntimeError(translate(render_diagnostic(error, state.get('error_translation'))))
+            raise RuntimeError(translate("Test render failed. See render.log in {folder}", folder=job["root"]))
         path = str(root / state['image'])
         previous = settings.test_render_image
         settings.test_render_image = path
