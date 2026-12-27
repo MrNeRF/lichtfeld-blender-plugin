@@ -7,6 +7,7 @@ import runpy
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import bpy
 
@@ -185,6 +186,18 @@ view.use_translate_tooltips = False
 for describe, properties, message in contextual_tooltips:
     assert describe(bpy.context, properties) == message
 view.use_translate_tooltips = True
+
+with patch.object(extension.jobs, "captured_dataset", return_value=(
+    {"source_file": "Portrait.blend"}, None, None, {"views": 48, "foreground_fraction": 0.05}
+)), patch.object(extension.ui_runtime, "submit", side_effect=lambda work, done, _fail: done(work())):
+    assert bpy.ops.lichtfeld.inspect_dataset() == {'FINISHED'}
+dataset = bpy.context.scene.lichtfeld_training
+assert dataset.dataset_summary == catalog["Saved views: {count:,} · {name}"][turkish].format(
+    count=48, name="Portrait.blend"
+)
+assert dataset.dataset_coverage == catalog[
+    "Subject: {coverage:.0%} of image pixels. Consider moving the rig closer."
+][turkish].format(coverage=0.05)
 
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"

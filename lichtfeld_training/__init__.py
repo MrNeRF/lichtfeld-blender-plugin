@@ -465,11 +465,11 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         subtype="DISTANCE", unit="LENGTH", precision=_RIG_LENGTH_PRECISION)
     seed_method: EnumProperty(name="Initial points", items=[("VISIBLE", "From rendered views", "Visible surfaces colored from the captured images; reuses the same render"), ("SURFACE", "Surface geometry", "Sample scene geometry with base material colors; no geometry render passes")], default="VISIBLE")
     seed_points: IntProperty(name="Initial point budget", default=training_options.PROFILES['mrnf']['init_num_pts'], min=1000, max=250000)
-    rig_orientation: EnumProperty(name="Orientation", items=[
+    rig_orientation: EnumProperty(name="Orientation of views", items=[
         ("TARGET", "Look at target", "Aim at the explicit target or source center"),
         ("TANGENT", "Follow path", "Aim along the sampled path"),
         ("PANORAMA", "Panorama stations", "Several perspective views per curve station, using guide, path or target facing; not an equirectangular panorama")])
-    rig_radial_orientation: EnumProperty(name="Orientation", items=[
+    rig_radial_orientation: EnumProperty(name="Orientation of views", items=[
         ("TARGET", "Look at target", "One perspective camera at each position"),
         ("PANORAMA", "Panorama stations", "Several perspective cameras at each position, oriented around the direction to the aim target")])
     rig_parameter_source: PointerProperty(type=bpy.types.Collection, options={'HIDDEN'},
@@ -1957,9 +1957,14 @@ class LF_OT_inspect_dataset(bpy.types.Operator):
                 return
             original, previous, dataset, manifest = value
             coverage = manifest.get("foreground_fraction")
-            s.dataset_coverage = (f"Subject: {coverage:.0%} of image pixels" + (" - consider a closer rig" if coverage < .08 else "")
-                                  if coverage is not None else "No saved foreground coverage")
-            s.dataset_summary = f"{manifest['views']} saved views · {Path(original.get('source_file', '')).name}"
+            if coverage is None:
+                s.dataset_coverage = "No saved foreground coverage"
+            else:
+                message = ("Subject: {coverage:.0%} of image pixels. Consider moving the rig closer."
+                           if coverage < .08 else "Subject: {coverage:.0%} of image pixels")
+                s.dataset_coverage = translate(message, coverage=coverage)
+            s.dataset_summary = translate("Saved views: {count:,} · {name}", count=manifest["views"],
+                                          name=Path(original.get("source_file", "")).name)
         def fail(error):
             current = bpy.path.abspath(s.dataset_job_directory) if s.dataset_job_directory else s.job_directory
             if current == directory:
@@ -2917,7 +2922,7 @@ def draw_capture_cameras(box, context, settings, ready, rig_changed, wrapped):
                 if rig.get('lichtfeld_fit_limited'):
                     wrapped(box, 'Last distance was increased by automatic fitting.')
     elif settings.rig_mode == 'PATH':
-        rig_field('rig_orientation', 'Orientation')
+        rig_field('rig_orientation', 'Orientation of views')
         if settings.rig_orientation == 'TANGENT' or settings.rig_orientation == 'PANORAMA' and settings.rig_station_frame == 'PATH':
             box.prop(settings, 'rig_path_reverse', text='Look backward')
         if settings.rig_path_sampling != 'POINTS' or settings.rig_path_link:
