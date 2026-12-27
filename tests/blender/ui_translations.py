@@ -59,6 +59,14 @@ for index, locale in enumerate(ui_text.LOCALES):
     assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)
     assert ui_text.translate("LichtFeld untranslated test string") == "LichtFeld untranslated test string"
 
+view.language = 'tr_TR'
+turkish = ui_text.LOCALES.index('tr_TR')
+for label in ("Capture", "Count", "Current", "Range", "Render"):
+    assert ui_text.translate(label, context=ui_text.CONTEXT) == catalog[label][turkish], label
+settings = bpy.context.scene.lichtfeld_training.bl_rna.properties
+for prop in ("animation_range", "rig_path_sampling"):
+    assert settings[prop].translation_context == ui_text.CONTEXT, prop
+
 view.language = 'zh_HANS'
 assert bpy.app.translations.pgettext_iface('Portal') == native_portal_label
 assert ui_text.translate('Portal', context=ui_text.CONTEXT) == 'Portal'

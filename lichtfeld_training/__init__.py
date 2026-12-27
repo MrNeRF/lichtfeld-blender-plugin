@@ -319,7 +319,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     capture_timing: EnumProperty(name="Frames", items=[
         ("SINGLE", "Single frame", "Capture the current Blender frame"),
         ("RANGE", "Frame range", "Capture a separate dataset for each sampled frame")])
-    animation_range: EnumProperty(name="Range", items=[
+    animation_range: EnumProperty(name="Range", translation_context=UI_CONTEXT, items=[
         ("SCENE", "Scene range", "Use the scene's playback range"),
         ("CUSTOM", "Custom range", "Set a capture range independently of the scene")])
     animation_start: IntProperty(name="Start", default=1, min=FRAME_MIN, max=FRAME_MAX)
@@ -426,7 +426,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
         description="World-space offset from the chosen aim point; camera distribution stays centered on the source")
     rig_curve: PointerProperty(name="Path curve", type=bpy.types.Object,
         poll=lambda self,obj: obj.type == 'CURVE')
-    rig_path_sampling: EnumProperty(name="Sampling", description="Sample the curve by count or maximum world-space distance", items=[
+    rig_path_sampling: EnumProperty(name="Sampling", translation_context=UI_CONTEXT, description="Sample the curve by count or maximum world-space distance", items=[
         ('COUNT', 'Count', 'Choose evenly spaced camera positions; Panorama stations adds several views at each position'),
         ('SPACING', 'Maximum spacing', 'Choose the largest interval along the evaluated curve in world units; endpoints are included on open paths'),
         ('POINTS', 'Station points', 'Use each Poly control point as a station')])
@@ -2458,7 +2458,7 @@ class LF_OT_model_view(bpy.types.Operator):
     bl_label = "Change viewed training model"
     bl_description = "Switch models without changing training or saved files"
 
-    mode: EnumProperty(items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
+    mode: EnumProperty(translation_context=UI_CONTEXT, items=[("TOGGLE", "Toggle", "Switch model"), ("CURRENT", "Current", "Follow live training"), ("BEST", "Best evaluated", "Follow evaluation results")], default="TOGGLE")
 
     def execute(self, context):
         scene = preview_scene.source_scene(context.scene) or context.scene
