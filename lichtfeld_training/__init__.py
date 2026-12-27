@@ -311,7 +311,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     rig_reference: PointerProperty(type=LichtFeldRigReference, description='Independent subject used for camera placement; never restricts captured content')
     mode: EnumProperty(name="Workflow", items=[("NEW", "New", "Prepare a dataset or start a new training job"),
         ("OPEN", "Open job", "Reconnect to an existing training job"),
-        ("CONNECT", "Connect", "Read-only view of an active trainer")])
+        ("CONNECT", "Connect to trainer", "Read-only view of an active trainer")])
     dataset_mode: EnumProperty(name="Task", items=[
         ("CAPTURE", "Capture and train", "Generate a dataset from this scene, then start training automatically", 'PLAY', 0),
         ("EXPORT", "Generate dataset only", "Choose a folder and generate images, calibrated cameras and optional maps; no trainer is needed", 'EXPORT', 2),
@@ -366,7 +366,7 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     quality: EnumProperty(name="Preset", items=[
         ("DRAFT", "Draft", "Fast iteration to check coverage and appearance"),
         ("BALANCED", "Balanced", "More views and a larger model"),
-        ("HIGH", "High", "More capture and training time"),
+        ("HIGH", "High quality", "More capture and training time"),
         ("CUSTOM", "Scene settings", "Keep the current render and training settings")], get=quality_get, set=quality_set)
     rig_mode: EnumProperty(name="Distribution", items=[
         ("HEMISPHERE", "Hemisphere / cap", "Equal-area coverage between elevation limits"),
@@ -524,8 +524,8 @@ class LichtFeldSettings(bpy.types.PropertyGroup):
     capture_lens: FloatProperty(name="Focal length (mm)", default=35, min=1, max=500)
     capture_sensor_width: FloatProperty(name="Sensor width (mm)", default=36, min=1, max=100)
     capture_sensor_height: FloatProperty(name="Sensor height (mm)", default=24, min=1, max=100)
-    capture_sensor_fit: EnumProperty(name="Sensor fit", items=[('AUTO','Auto','Fit the longer image dimension'),
-        ('HORIZONTAL','Horizontal','Fit sensor width'),('VERTICAL','Vertical','Fit sensor height')])
+    capture_sensor_fit: EnumProperty(name="Sensor fit", items=[('AUTO','Automatic','Fit the longer image dimension'),
+        ('HORIZONTAL','Fit width','Fit sensor width'),('VERTICAL','Fit height','Fit sensor height')])
     override_shift: BoolProperty(name="Common lens shift", description="Set the same image shift on every capture copy; zero recenters them")
     capture_shift_x: FloatProperty(name="Shift X", default=0, min=-2, max=2)
     capture_shift_y: FloatProperty(name="Shift Y", default=0, min=-2, max=2)

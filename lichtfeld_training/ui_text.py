@@ -11,11 +11,15 @@ CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foregrou
 CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Points',
                  'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates', 'Gaussians', 'Sweep',
                  'Completed', 'Paused', 'Preparing', 'Rendering', 'Starting', 'Stopped'}
-CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere'}
+CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere', 'Maximum spacing'}
 # Workspace enum tooltips use the same context as its tab labels.
 CONTEXT_ONLY |= {
     'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only', 'Target object',
     'Sample the curve by count or maximum world-space distance',
+    'Station points',
+    'Choose evenly spaced camera positions; Panorama stations adds several views at each position',
+    'Choose the largest interval along the evaluated curve in world units; endpoints are included on open paths',
+    'Use each Poly control point as a station',
     'Train without the captured foreground mask',
     'Enforce the captured foreground alpha',
     'Ignore pixels outside the captured foreground',

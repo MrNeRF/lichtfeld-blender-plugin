@@ -27,10 +27,21 @@ assert bpy.ops.preferences.addon_enable(module=module) == {'FINISHED'}
 extension = importlib.import_module(module)
 ui_text = extension.ui_text
 operator_types = []
+enum_labels = set()
 for cls in extension._CLASSES:
     if issubclass(cls, bpy.types.Operator):
         namespace, name = cls.bl_idname.split(".", 1)
         operator_types.append(getattr(getattr(bpy.ops, namespace), name).get_rna_type())
+    for name in getattr(cls, "__annotations__", {}):
+        prop = cls.bl_rna.properties.get(name)
+        if prop is None or prop.is_hidden or prop.type != 'ENUM':
+            continue
+        enum_labels.update((item.name, prop.translation_context) for item in prop.enum_items
+                           if any(char.isalpha() for char in item.name))
+
+# Native device and engine names, optimizer identifiers, and native localized cognates.
+enum_invariant = {"CPU", "Cycles", "EEVEE", "IGS+", "MCMC", "MRNF"}
+enum_shared = {"fr_FR": {"Collection", "Portrait"}, "nl_NL": {"GPU Compute"}}
 catalog = json.loads((root / module / "ui_translations.json").read_text(encoding="utf-8"))
 mask_mode = bpy.context.scene.lichtfeld_training.bl_rna.properties["mask_mode"]
 assert mask_mode.translation_context == ui_text.CONTEXT
@@ -77,6 +88,10 @@ for index, locale in enumerate(ui_text.LOCALES):
             assert display != message, (locale, rna.identifier, message)
             if message in catalog:
                 assert display == catalog[message][index], (locale, rna.identifier, message)
+    for label, context in enum_labels:
+        display = bpy.app.translations.pgettext_iface(label, context)
+        if label not in enum_invariant | enum_shared.get(locale, set()):
+            assert display != label, (locale, context, label)
     for message in job_messages:
         assert ui_text.translate(message) == catalog[message][index], (locale, message)
     assert ui_text.translate("Capture / Train", context=ui_text.CONTEXT) == catalog["Capture / Train"][index], locale
