@@ -5,7 +5,7 @@ import json
 import time
 import bpy
 from . import render_devices, ui_runtime
-from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, translate
+from .ui_text import CONTEXT as UI_CONTEXT, draw_disclosure, translate, translate_error
 
 _cache = {}
 _pending = set()
@@ -156,25 +156,37 @@ def device_set(settings, value):
 
 def summary_lines(value, effective=None):
     if not isinstance(value, dict) or value.get('engine') not in ('CYCLES', 'BLENDER_EEVEE'):
-        return ('Render configuration is being read…', 'Device: waiting for renderer', 'Settings are fixed for this job')
+        return (translate('Render configuration is being read…'),
+                translate('Device: waiting for renderer'),
+                translate('Settings are fixed for this job'))
     engine = 'Cycles' if value.get('engine') == 'CYCLES' else 'EEVEE'
     request = value.get('request') if isinstance(value.get('request'), dict) else {}
     resolved = effective if isinstance(effective, dict) else request
-    backend = resolved['backend'][:32] if isinstance(resolved.get('backend'), str) else 'Pending'
-    backend = {'OPTIX':'OptiX', 'VULKAN':'Vulkan', 'OPENGL':'OpenGL', 'METAL':'Metal', 'ONEAPI':'oneAPI'}.get(backend, backend)
+    backend = resolved.get('backend')
+    if isinstance(backend, str):
+        backend = backend[:32]
+        backend = {'OPTIX': 'OptiX', 'VULKAN': 'Vulkan', 'OPENGL': 'OpenGL',
+                   'METAL': 'Metal', 'ONEAPI': 'oneAPI'}.get(backend, backend)
+    else:
+        backend = translate('Pending')
     devices = resolved.get('devices') if isinstance(resolved.get('devices'), list) else []
     names = ', '.join(d['name'][:128] for d in devices[:64] if isinstance(d, dict) and isinstance(d.get('name'), str))[:256]
-    if not names:
-        names = 'CPU' if request.get('mode') == 'CPU' else 'Automatic graphics GPU · checking' if request.get('mode') == 'GRAPHICS' else 'Choose render devices'
+    if names:
+        device_line = translate('Render device: {name}', name=names)
+    elif request.get('mode') == 'CPU':
+        device_line = 'CPU'
+    elif request.get('mode') == 'GRAPHICS':
+        device_line = translate('Automatic graphics GPU · checking')
+    else:
+        device_line = translate('Choose render devices')
     samples = value.get('samples') if type(value.get('samples')) is int and 0 < value['samples'] <= 2147483647 else 0
-    options = f"{samples:,} max samples"
-    if value.get('adaptive_sampling'):
-        options += ' · adaptive'
-    lines = (f'{engine} · {backend}', names, options)
+    sample_label = ('Maximum samples: {count:,} · adaptive' if value.get('adaptive_sampling')
+                    else 'Maximum samples: {count:,}')
+    lines = (f'{engine} · {backend}', device_line, translate(sample_label, count=samples))
     if value.get('denoising'):
         denoiser = 'OptiX' if value.get('denoiser') == 'OPTIX' else 'OpenImageDenoise'
-        device = 'GPU enabled' if value.get('denoising_use_gpu') or value.get('denoiser') == 'OPTIX' else 'CPU'
-        lines += (f'Denoising: {denoiser} · {device}',)
+        device = translate('GPU enabled') if value.get('denoising_use_gpu') or value.get('denoiser') == 'OPTIX' else 'CPU'
+        lines += (translate('Denoising: {denoiser} · {device}', denoiser=denoiser, device=device),)
     return lines
 
 
@@ -186,10 +198,11 @@ def draw(box, scene, wrapped):
         lines = summary_lines(value, ready.get('effective'))
     except ValueError as error:
         ready = {'ok': False}
-        lines = (str(error), 'Open Render settings or Render devices', 'Cycles and EEVEE are supported')
+        lines = (translate_error(error), translate('Open Render settings or Render devices'),
+                 translate('Cycles and EEVEE are supported'))
     # Fixed rows: asynchronous driver checks never move editable controls.
     for line in lines:
-        box.label(text=line)
+        box.label(text=line, translate=False)
     row = box.row(align=True)
     row.operator('lichtfeld.render_settings', text='Render settings…').section = 'RENDER'
     row.operator('lichtfeld.render_devices', text='Render devices')

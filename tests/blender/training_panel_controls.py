@@ -173,3 +173,20 @@ assert 'CYCLES ' + chr(183) + ' cattura precedente' in visible
 assert 'Campioni: 16' in visible and 'Sessione: Portrait' in visible
 assert any(message.startswith('Camere di cattura: Camera Portrait.') for message in visible)
 print('LOCALIZED_JOB_PROGRESS_AND_DIAGNOSTICS_PASS', flush=True)
+
+render_layout = Layout()
+ext.job_panel.draw(
+    render_layout, context, s,
+    {'state': 'rendering', 'job': {'capture_only': True},
+     'capture_render': {
+         'requested': {'engine': 'CYCLES', 'samples': 16, 'adaptive_sampling': True,
+                       'denoising': True, 'denoiser': 'OPTIX'},
+         'effective': {'backend': 'OPTIX', 'devices': [{'name': 'Pending'}]},
+     }},
+    '', lambda layout, message: layout.label(text=ext.ui_text.translate(message))
+)
+visible = [message for _, message, _ in render_layout.records if message]
+assert 'Dispositivo di rendering: Pending' in visible
+assert any(message.startswith('Campioni massimi: 16') and message.endswith('adattivi') for message in visible)
+assert any(message.startswith('Riduzione rumore: OptiX') and message.endswith('GPU attiva') for message in visible)
+print('LOCALIZED_RENDER_SUMMARY_PRESERVES_DEVICE_NAME_PASS', flush=True)

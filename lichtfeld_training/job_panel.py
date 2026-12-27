@@ -106,7 +106,7 @@ def draw(layout, context, settings, status, reader_error, wrapped, color_view=Fa
                          translate("Device details were not recorded by this job"),
                          translate("Samples: {count}", count=legacy.get("samples", 0)))
             for line in lines:
-                job.label(text=translate(line), translate=False)
+                job.label(text=line, translate=False)
         if phase in workflow.TRAINING_PHASES and not external:
             row = job.split(factor=.38, align=True)
             row.enabled = flags["pause"]
