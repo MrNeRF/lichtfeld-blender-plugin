@@ -396,6 +396,22 @@ from lichtfeld_training.rig_path import LF_OT_floor_stations
 assert LF_OT_planar_grid_spacing.invoke(None, context, None)["confirm_text"] == "Suggerisci"
 assert LF_OT_floor_stations.invoke(SimpleNamespace(refresh=True), context, None)["title"] == "Aggiorna le stazioni del pavimento"
 
+# Mask validation must name the same options that appear in Blender's enum.
+from lichtfeld_training.bridge_core import capture_mask_mode
+try:
+    capture_mask_mode("alpha_consistent", has_alpha=False)
+except ValueError as error:
+    expected = "This capture has no foreground mask. Enable a transparent background or choose Automatic or None."
+    assert str(error) == expected
+    for index, locale in enumerate(ui_text.LOCALES):
+        view.language = locale
+        message = ui_text.translate_error(error)
+        assert message == catalog[expected][index]
+        for label in ("Automatic", "None"):
+            assert ui_text.translate(label, context=ui_text.CONTEXT) in message
+else:
+    raise AssertionError("Foreground mask mode accepted a capture without alpha")
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
