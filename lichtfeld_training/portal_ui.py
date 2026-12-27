@@ -11,7 +11,7 @@ from mathutils import Matrix
 from . import capture_preview, preview_scene, ui_runtime, rig_edit
 from .session_geometry import RDF_TO_BLENDER
 from .portal_runtime import Runtime
-from .ui_text import CONTEXT as UI_CONTEXT, translate
+from .ui_text import CONTEXT as UI_CONTEXT, translate, translate_tip
 from _lfs_path_io import native_path
 
 _runtime = None
@@ -492,7 +492,7 @@ class LF_OT_portal_action(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return {
+        return translate_tip({
             "import": "Download and add the visible splats to your scene. Requires LichtFeld Studio for headless conversion; existing objects and training results stay intact",
             "refresh": "Check your Portal gallery for available assets",
             "connect": "Approve Blender's Portal connection in your browser; no password is entered in Blender",
@@ -503,7 +503,7 @@ class LF_OT_portal_action(bpy.types.Operator):
             "clear_cache": "Remove cached Portal downloads and thumbnails; imported objects, credentials and training jobs remain",
             "network_preferences": "Open Blender's network preferences; online access is never enabled automatically",
             "copy_error": "Copy redacted backend diagnostics to help investigate the import failure",
-        }.get(properties.action, cls.bl_description)
+        }.get(properties.action, cls.bl_description))
 
     def invoke(self, context, event):
         if self.action in ("sign_out", "clear_cache"):

@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """User-facing help shared by RNA definitions and context-sensitive buttons."""
 
+from .ui_text import translate_tip
+
+
 PROPERTIES = {
     'mode': 'Create a dataset or training job, reopen a saved job, or view another running trainer',
     'dataset_mode': 'Choose capture with automatic training, dataset export only, or a fresh training on saved images',
@@ -164,11 +167,11 @@ def command_description(cls, _context, properties):
         source = preview_scene.source_scene(_context.scene) or _context.scene
         phase = workflow.phase(source.lichtfeld_training.status)
         if phase in workflow.STARTUP_PHASES:
-            return 'Cancel startup before training begins; existing checkpoints and saved models stay unchanged'
+            return translate_tip('Cancel startup before training begins; existing checkpoints and saved models stay unchanged')
         if phase in workflow.CAPTURE_PHASES:
-            return 'Cancel capture and preserve completed images. Training will not start for this cancelled capture'
-        return 'Stop the owned training and save a resumable checkpoint; completed best models remain available'
-    return ACTIONS.get(getattr(properties, 'action', ''), cls.bl_description)
+            return translate_tip('Cancel capture and preserve completed images. Training will not start for this cancelled capture')
+        return translate_tip('Stop the owned training and save a resumable checkpoint; completed best models remain available')
+    return translate_tip(ACTIONS.get(getattr(properties, 'action', ''), cls.bl_description))
 
 
 def apply(classes):

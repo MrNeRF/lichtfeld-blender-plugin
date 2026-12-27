@@ -24,7 +24,7 @@ from .bridge_core import (SCHEMA, TERMINAL, atomic_json, read_json, verify_artif
 from lichtfeld_sessions.transport import read_snapshot, discover, SessionClient
 from .visibility import set_hidden, source_steps
 from .ui_text import CONTEXT as UI_CONTEXT
-from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, unregister_translations
+from .ui_text import draw_disclosure, draw_paragraph, register_translations, translate, translate_tip, unregister_translations
 from .session_geometry import source_model_transform
 from .animation_capture import FRAME_MIN, FRAME_MAX, capture_range, frame_numbers, frame_plan, temporal_step_budget
 from . import ui_runtime
@@ -810,10 +810,10 @@ class LF_OT_capture_collection(bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         if properties.index >= 0:
-            return 'Remove this entry from capture while keeping the collection in Blender'
+            return translate_tip('Remove this entry from capture while keeping the collection in Blender')
         if properties.use_edited:
-            return 'Include the rig you are editing alongside the current capture sets'
-        return 'Add a collection to the list of cameras to capture'
+            return translate_tip('Include the rig you are editing alongside the current capture sets')
+        return translate_tip('Add a collection to the list of cameras to capture')
 
     @classmethod
     def poll(cls, context):
@@ -853,8 +853,8 @@ class LF_OT_rig(_RigOperation, bpy.types.Operator):
     @classmethod
     def description(cls, context, properties):
         if properties.new_rig:
-            return "Create a separate rig from these settings. The capture sets stay as they are"
-        return cls.bl_description
+            return translate_tip("Create a separate rig from these settings. The capture sets stay as they are")
+        return translate_tip(cls.bl_description)
 
     @classmethod
     def poll(cls, context):
@@ -1143,8 +1143,8 @@ class LF_OT_live_rig(_RigOperation, bpy.types.Operator):
     @classmethod
     def description(cls, context, _properties):
         if context and context.scene and rig_edit.live_root(context.scene.lichtfeld_training):
-            return 'Keep current camera poses and return to rig settings; Blender Undo restores live editing'
-        return cls.bl_description
+            return translate_tip('Keep current camera poses and return to rig settings; Blender Undo restores live editing')
+        return translate_tip(cls.bl_description)
 
     @classmethod
     def poll(cls, context):
@@ -1344,8 +1344,8 @@ class LF_OT_pick_sources(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return ('Use selected surface objects for rig placement and aiming; captured content stays unchanged'
-                if properties.for_rig else cls.bl_description)
+        return translate_tip(('Use selected surface objects for rig placement and aiming; captured content stays unchanged'
+                if properties.for_rig else cls.bl_description))
     @classmethod
     def poll(cls, context):
         s = context.scene.lichtfeld_training
@@ -2205,10 +2205,10 @@ class LF_OT_setup_view(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return {'NEW': 'Return to capture or saved-image setup; your current settings are retained',
+        return translate_tip({'NEW': 'Return to capture or saved-image setup; your current settings are retained',
                 'OPEN': 'Choose a saved training job to reopen; capture settings are retained',
                 'CONNECT': 'Find active trainers for read-only viewing; this does not start or stop training',
-                'EXPORT': 'Prepare a dataset with Blender without starting training or requiring LichtFeld Studio'}.get(properties.mode, cls.bl_description)
+                'EXPORT': 'Prepare a dataset with Blender without starting training or requiring LichtFeld Studio'}.get(properties.mode, cls.bl_description))
 
     def execute(self, context):
         settings = context.scene.lichtfeld_training
@@ -2326,7 +2326,7 @@ class LF_OT_previous_job(bpy.types.Operator):
 
     @classmethod
     def description(cls, context, properties):
-        return translate("Try to reconnect to the saved job without starting another trainer"
+        return translate_tip("Try to reconnect to the saved job without starting another trainer"
                          if properties.retry else cls.bl_description)
 
     @classmethod

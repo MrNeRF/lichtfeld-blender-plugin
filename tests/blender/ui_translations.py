@@ -6,6 +6,7 @@ import json
 import runpy
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import bpy
 
@@ -168,6 +169,22 @@ except RuntimeError as error:
 else:
     raise AssertionError("Out-of-order custom radii were accepted")
 assert tuple(bpy.context.scene.objects) == before
+
+
+contextual_tooltips = (
+    (extension.LF_OT_capture_collection.description, SimpleNamespace(index=-1, use_edited=True),
+     "Include the rig you are editing alongside the current capture sets"),
+    (extension.portal_ui.LF_OT_portal_action.description, SimpleNamespace(action="refresh"),
+     "Check your Portal gallery for available assets"),
+    (extension.LF_OT_command.description, SimpleNamespace(action="pause"),
+     "Pause the owned trainer at a safe step; the model and optimizer remain in memory"),
+)
+for describe, properties, message in contextual_tooltips:
+    assert describe(bpy.context, properties) == catalog[message][turkish]
+view.use_translate_tooltips = False
+for describe, properties, message in contextual_tooltips:
+    assert describe(bpy.context, properties) == message
+view.use_translate_tooltips = True
 
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"

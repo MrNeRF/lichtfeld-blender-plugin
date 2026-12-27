@@ -65,6 +65,12 @@ def translate(text, *, context=None, **values):
     return message.format(**values) if values else message
 
 
+def translate_tip(text):
+    from bpy.app import translations
+
+    return translations.pgettext_tip(text, translations.contexts.operator_default)
+
+
 def draw_disclosure(layout, name, title, *, nested=True):
     """Expand within the existing surface without an overlapping panel background."""
     import bpy
