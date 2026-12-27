@@ -734,7 +734,7 @@ class _RigOperation:
                     for _ in self.cleanup():
                         pass
             except Exception as error:
-                self.report({'WARNING'}, 'Rig cleanup interrupted: ' + str(error))
+                self.report({'WARNING'}, translate('Rig cleanup interrupted: {detail}', detail=str(error)))
             finally:
                 try:
                     self.scene.lichtfeld_training.operation_busy = False

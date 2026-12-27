@@ -357,6 +357,24 @@ else:
 finally:
     second["lichtfeld_camera_index"] = index
 
+# Trying the actual live-edit operator with unapplied changes must leave the rig untouched.
+view.language = 'it_IT'
+rig.views += 1
+objects_before = tuple(collection.objects)
+poses_before = {obj.name: obj.matrix_world.copy() for obj in cameras}
+try:
+    bpy.ops.lichtfeld.live_rig()
+except RuntimeError as error:
+    expected = "Apply or revert pending rig parameters before editing live"
+    assert catalog[expected][ui_text.LOCALES.index("it_IT")] in str(error), error
+else:
+    raise AssertionError("Live editing accepted unapplied rig parameters")
+finally:
+    rig.views -= 1
+assert not extension.rig_edit.live_root(rig)
+assert tuple(collection.objects) == objects_before
+assert all(obj.matrix_world == poses_before[obj.name] for obj in cameras)
+
 view.language = 'en_US'
 assert bpy.app.translations.pgettext_iface("Capture / Train", ui_text.CONTEXT) == "Capture / Train"
 assert bpy.ops.preferences.addon_disable(module=module) == {'FINISHED'}
