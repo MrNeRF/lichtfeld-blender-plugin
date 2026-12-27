@@ -11,7 +11,7 @@ CONTEXT_ONLY = {'Box', 'Layout', 'Penalize opacity outside the captured foregrou
 CONTEXT_ONLY |= {'Aspect', 'Curve', 'Engine', 'Guide', 'Method', 'Normals', 'Points',
                  'Revert', 'Seed', 'Shape', 'Stations', 'Steps', 'Updates', 'Gaussians', 'Sweep',
                  'Completed', 'Paused', 'Preparing', 'Rendering', 'Starting', 'Stopped'}
-CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere', 'Maximum spacing'}
+CONTEXT_SHARED = {'Automatic', 'Capture', 'Count', 'Current', 'Custom range', 'None', 'Range', 'Sampling', 'Scene range', 'Sphere', 'Maximum spacing', 'Frames', 'Start'}
 # Workspace enum tooltips use the same context as its tab labels.
 CONTEXT_ONLY |= {
     'Foreground mask', 'Three-band mask', 'Match alpha', 'Foreground only', 'Target object',

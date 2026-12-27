@@ -132,7 +132,7 @@ for index, locale in enumerate(ui_text.LOCALES):
         assert ui_text.translate(label, **fields) == catalog[label][index].format(**fields), (locale, label)
     shown = "Shown: step {step} · {count} points"
     assert ui_text.translate(shown, step=42, count=1200) == catalog[shown][index].format(step=42, count=1200)
-    for label in ("Box", "Capture", "Layout", "Segment", "Select", "Portal"):
+    for label in ("Box", "Capture", "Frames", "Layout", "Segment", "Select", "Portal", "Start"):
         assert bpy.app.translations.pgettext_iface(label, ui_text.CONTEXT) == catalog[label][index], (locale, label)
     assert ui_text.translate("Capture and train (frames: {count})", count=12) == catalog["Capture and train (frames: {count})"][index].format(count=12)
     assert ui_text.translate("LichtFeld untranslated test string") == "LichtFeld untranslated test string"

@@ -2720,11 +2720,11 @@ def draw_capture_sources(box, context, settings):
     box.prop(settings, "capture_region_object")
     if not settings.capture_region_object:
         box.operator("lichtfeld.create_capture_region")
-    box.prop(settings, "capture_timing")
+    box.prop(settings, "capture_timing", text="Frames", text_ctxt=UI_CONTEXT)
     if workflow.capture_sequence(settings):
         box.prop(settings, "animation_range")
         if settings.animation_range == 'CUSTOM':
-            box.prop(settings, "animation_start")
+            box.prop(settings, "animation_start", text="Start", text_ctxt=UI_CONTEXT)
             box.prop(settings, "animation_end")
         box.prop(settings, "animation_step")
         if not workflow.capture_only(settings):
